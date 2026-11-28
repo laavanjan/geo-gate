@@ -1,0 +1,63 @@
+name: Deploy
+
+# Deploys to AWS after CI passes on main. Can also be started by hand from the Actions tab.
+# Auth is GitHub OIDC: no AWS keys are stored in the repo. The roles come from
+# infra/github-oidc.yaml; only workflows on main of this repository can assume them.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # to request the OIDC token for AWS
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false   # never stop a CloudFormation update half way
+
+env:
+  AWS_REGION: us-east-1
+  DEPLOY_ROLE: arn:aws:iam::539247461818:role/github-deploy-geo-gate
+  CFN_ROLE: arn:aws:iam::539247461818:role/cfn-exec-geo-gate
+  # Change to "anthropic" or "aws" once a model is set up (see README).
+  PROVIDER: none
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # No `environment:` here on purpose: it changes the OIDC subject claim, and the AWS
+    # role only trusts `repo:laavanjan/geo-gate:ref:refs/heads/main`.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Deploy exactly the commit CI tested, not whatever main is now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: geo-gate-${{ github.run_id }}
+      - name: Build and deploy
+        id: deploy
+        shell: pwsh
+        run: |
+          ./infra/deploy.ps1 -Region $env:AWS_REGION -Provider $env:PROVIDER -CfnRoleArn $env:CFN_ROLE
+          $url = aws cloudformation describe-stacks --stack-name geo-gate --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
+          "api_url=$url" >> $env:GITHUB_OUTPUT
+      - name: Smoke test
+        env:
+          API_URL: ${{ steps.deploy.outputs.api_url }}
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-delay 5 "${API_URL}health"
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "${API_URL}check")
+          test "$code" = "401" || { echo "expected 401 without a token, got $code"; exit 1; }
+          echo "Deployed: $API_URL"

@@ -38,7 +38,7 @@ GA4 CSV in s3://…/ga4/ ──────────────────�
 | GA4 | Imports a GA4 CSV export or pulls from the GA4 Data API; separates sessions from AI assistants (chatgpt.com, perplexity.ai, claude.ai, …) | [`geo_gate/ga4.py`](geo_gate/ga4.py) |
 | Report | SQL over SQLite: share of voice with change vs last run, by-topic rates, "competitors named, we were not" gaps, most-cited domains, AI-referred traffic and landing pages, run cost | [`geo_gate/report.py`](geo_gate/report.py) |
 | MCP server | `check_draft`, `check_file`, `check_url`, `weekly_report`, `visibility_gaps` | [`geo_gate/mcp_server.py`](geo_gate/mcp_server.py) |
-| CI | Lint + tests on every push; the content gate blocks PRs whose drafts fail | [`.github/workflows/`](.github/workflows/) |
+| CI/CD | Lint, tests and a Lambda bundle build on every push; the content gate blocks PRs whose drafts fail; `main` deploys to AWS after CI passes | [`.github/workflows/`](.github/workflows/) |
 | AWS | Two Lambdas, S3, EventBridge, SSM, CloudWatch alarms | [`infra/template.yaml`](infra/template.yaml) |
 
 ## Quick start
@@ -123,6 +123,26 @@ Invoke-RestMethod -Method Post "$url/track" -Headers @{Authorization = "Bearer $
 | `GET /health` | public | Liveness |
 | `POST /check` | bearer token | `{"content": "...", "format": "markdown"}` or `{"url": "..."}`, plus `"review_claims": true` for the Claude review |
 | `POST /track` | bearer token | Starts a tracker run in the background |
+
+### Continuous deployment
+
+Every push to `main` that passes CI is deployed by
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), followed by a smoke test
+(`/health` answers, `POST /check` without a token gets 401). It can also be started by
+hand from the Actions tab.
+
+GitHub signs in to AWS with OIDC, so no AWS keys are stored in the repository. The roles
+come from [`infra/github-oidc.yaml`](infra/github-oidc.yaml) and are created once:
+
+```powershell
+aws cloudformation deploy --template-file infra/github-oidc.yaml --stack-name geo-gate-github-oidc --capabilities CAPABILITY_NAMED_IAM --profile admin
+```
+
+- `github-deploy-geo-gate` can only be assumed by workflows on `main` of this repository,
+  and can only drive the `geo-gate` stack.
+- CloudFormation then works through `cfn-exec-geo-gate`, which can only touch resources
+  named `geo-gate-*`. Both role names sit outside that pattern, so a template change cannot
+  widen its own permissions.
 
 Operating it:
 
