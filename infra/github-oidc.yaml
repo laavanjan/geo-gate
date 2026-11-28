@@ -10,6 +10,13 @@ Parameters:
     Type: String
     Default: laavanjan/geo-gate
     Description: owner/name of the GitHub repository allowed to deploy.
+  ImmutableSubjectPrefix:
+    Type: String
+    Default: repo:laavanjan@130158996/geo-gate@1475709719
+    Description: >
+      Subject prefix when the repository uses GitHub's immutable OIDC subjects
+      (repo:owner@ownerId/name@repoId). Shown by
+      GET /repos/{owner}/{repo}/actions/oidc/customization/sub as sub_claim_prefix.
   Branch:
     Type: String
     Default: main
@@ -50,7 +57,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${Repository}:ref:refs/heads/${Branch}
+                # Both subject formats: the classic one and the immutable-ID one.
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${Repository}:ref:refs/heads/${Branch}
+                  - !Sub ${ImmutableSubjectPrefix}:ref:refs/heads/${Branch}
       Policies:
         - PolicyName: deploy-geo-gate
           PolicyDocument:
