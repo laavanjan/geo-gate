@@ -32,3 +32,24 @@ jobs:
         run: uv run --no-sync ruff check .
       - name: Test
         run: uv run --no-sync pytest -q
+
+  lambda-bundle:
+    # Catches packaging mistakes (missing files, wheels without an arm64 build) before deploy.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Build bundle
+        run: uv run --no-project --python 3.12 python infra/build_lambda.py
+      - name: Import the handlers from the bundle
+        working-directory: build/lambda
+        run: |
+          uv run --no-project --python 3.12 --with boto3 python -I -c "
+          import sys; sys.path.insert(0, '.')
+          import os; os.environ.setdefault('AWS_DEFAULT_REGION', 'us-east-1')
+          import geo_gate.aws_lambda as h; print(h.api_handler, h.tracker_handler)"
+      - name: Bundle size
+        run: du -sh build/lambda
