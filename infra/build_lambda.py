@@ -16,16 +16,23 @@ OUT = ROOT / "build" / "lambda"
 REQUIREMENTS = ["anthropic>=2.14,<3", "pyyaml>=6.0"]
 
 
+def _install_command() -> list[str]:
+    """Prefer uv (uv-created virtualenvs have no pip); fall back to pip."""
+    uv = shutil.which("uv")
+    if uv:
+        return [uv, "pip", "install", "--quiet", "--target", str(OUT),
+                "--python-platform", "aarch64-manylinux2014", "--python-version", "3.12",
+                "--only-binary", ":all:", *REQUIREMENTS]
+    return [sys.executable, "-m", "pip", "install", "--quiet", "--target", str(OUT),
+            "--platform", "manylinux2014_aarch64", "--implementation", "cp",
+            "--python-version", "3.12", "--only-binary=:all:", "--upgrade", *REQUIREMENTS]
+
+
 def main() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--quiet", "--target", str(OUT),
-         "--platform", "manylinux2014_aarch64", "--implementation", "cp",
-         "--python-version", "3.12", "--only-binary=:all:", "--upgrade", *REQUIREMENTS],
-        check=True,
-    )
+    subprocess.run(_install_command(), check=True)
     shutil.copytree(ROOT / "geo_gate", OUT / "geo_gate",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(ROOT / "config", OUT / "config")
