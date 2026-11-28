@@ -78,13 +78,34 @@ def load_config(path: str | Path) -> TrackerConfig:
         Prompt(text=p) if isinstance(p, str) else Prompt(text=p["text"], topic=p.get("topic", ""))
         for p in raw["prompts"]
     ]
+    seen: set[str] = set()
+    for p in prompts:
+        key = " ".join(p.text.lower().split())
+        if not key:
+            raise ValueError(f"{path}: a prompt is empty.")
+        if key in seen:
+            raise ValueError(f"{path}: duplicate prompt: {p.text!r}")
+        seen.add(key)
+
     settings = raw.get("settings") or {}
+    max_searches = int(settings.get("max_searches", 3))
+    workers = int(settings.get("workers", 4))
+    if not 1 <= max_searches <= 10:
+        raise ValueError(f"{path}: settings.max_searches must be 1-10 (each search is billed).")
+    if not 1 <= workers <= 16:
+        raise ValueError(f"{path}: settings.workers must be 1-16.")
+
+    brand = _entity(raw["brand"], True)
+    competitors = [_entity(c, False) for c in raw.get("competitors") or []]
+    names = [e.name.lower() for e in (brand, *competitors)]
+    if len(names) != len(set(names)):
+        raise ValueError(f"{path}: the brand and competitors need distinct names.")
     return TrackerConfig(
-        brand=_entity(raw["brand"], True),
-        competitors=[_entity(c, False) for c in raw.get("competitors") or []],
+        brand=brand,
+        competitors=competitors,
         prompts=prompts,
-        max_searches=int(settings.get("max_searches", 3)),
-        workers=int(settings.get("workers", 4)),
+        max_searches=max_searches,
+        workers=workers,
     )
 
 

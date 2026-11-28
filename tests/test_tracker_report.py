@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from geo_gate import ga4
 from geo_gate.llm import LLMError, SearchAnswer
 from geo_gate.report import build_report, to_html, to_markdown
@@ -15,6 +17,22 @@ def test_repo_config_loads(root):
     cfg = load_config(root / "config" / "tracker.yaml")
     assert cfg.brand.name == "H2O.ai" and len(cfg.prompts) >= 20
     assert all(p.text for p in cfg.prompts)
+
+
+@pytest.mark.parametrize("body, message", [
+    ("prompts: [a]", "needs a 'brand'"),
+    ("brand: {name: B}\nprompts: [a, ' A ']", "duplicate prompt"),
+    ("brand: {name: B}\nprompts: ['']", "empty"),
+    ("brand: {name: B}\nprompts: [a]\nsettings: {max_searches: 50}", "max_searches"),
+    ("brand: {name: B}\nprompts: [a]\nsettings: {workers: 0}", "workers"),
+    ("brand: {name: B}\ncompetitors: [{name: b}]\nprompts: [a]", "distinct names"),
+    ("brand: {aliases: [x]}\nprompts: [a]", "needs a 'name'"),
+])
+def test_config_validation(tmp_path, body, message):
+    path = tmp_path / "t.yaml"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_config(path)
 
 
 def test_analyze_order_and_citations():
