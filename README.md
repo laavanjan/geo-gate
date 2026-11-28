@@ -11,8 +11,9 @@ come up every time:
    are the best platforms for building AI agents on private data?", is our brand in the
    answer, and is our site cited?
 
-geo-gate answers both, from the command line, from a GitHub pull request, from Claude Code
-(MCP server + skill), and from a small API on AWS that rebuilds a report every week.
+geo-gate answers both, from the command line, from a GitHub pull request, from any MCP
+client such as Claude Code or Claude Desktop, and from a small API on AWS that rebuilds a
+report every week.
 
 ```
 Draft (content/*.md) ─► geo-gate check ─► rule checks (SEO, JSON-LD, GEO) ─┐
@@ -33,8 +34,7 @@ GA4 CSV in s3://…/ga4/ ──────────────────�
 | Visibility tracker | Asks each buyer question with the web search tool, records which companies are named, in what order, and which domains are cited | [`geo_gate/visibility.py`](geo_gate/visibility.py), [`config/tracker.yaml`](config/tracker.yaml) |
 | GA4 | Imports a GA4 CSV export or pulls from the GA4 Data API; separates sessions from AI assistants (chatgpt.com, perplexity.ai, claude.ai, …) | [`geo_gate/ga4.py`](geo_gate/ga4.py) |
 | Report | SQL over SQLite: share of voice with change vs last run, by-topic rates, "competitors named, we were not" gaps, most-cited domains, AI-referred traffic and landing pages, run cost | [`geo_gate/report.py`](geo_gate/report.py) |
-| MCP server | `check_draft`, `check_file`, `check_url`, `weekly_report`, `visibility_gaps` | [`geo_gate/mcp_server.py`](geo_gate/mcp_server.py), [`.mcp.json`](.mcp.json) |
-| Claude Code skill | "Get this draft ready to publish" workflow | [`.claude/skills/content-gate/SKILL.md`](.claude/skills/content-gate/SKILL.md) |
+| MCP server | `check_draft`, `check_file`, `check_url`, `weekly_report`, `visibility_gaps` | [`geo_gate/mcp_server.py`](geo_gate/mcp_server.py) |
 | CI | Lint + tests on every push; the content gate blocks PRs whose drafts fail | [`.github/workflows/`](.github/workflows/) |
 | AWS | Two Lambdas, S3, EventBridge, SSM, CloudWatch alarms | [`infra/template.yaml`](infra/template.yaml) |
 
@@ -58,12 +58,19 @@ uv run geo-gate report --format html --out build/report.html
 `--json` prints machine-readable results; `--fail-on warn` makes warnings block too. In
 GitHub Actions, findings appear as inline annotations on the pull request.
 
-## Using it from Claude Code
+## Using it from an MCP client
 
-The repo ships an MCP server and a skill. Open the folder in Claude Code and the
-`geo-gate` server from `.mcp.json` is offered automatically; then ask "get
-content/my-post.md ready to publish". The skill runs the checks, fixes errors, and
-re-checks until the draft passes, without inventing sources for claims.
+`geo-gate mcp` runs an MCP server over stdio. To use it from Claude Code, register it
+from the project folder:
+
+```powershell
+claude mcp add geo-gate -- uv run --extra mcp geo-gate mcp
+```
+
+For other clients, add a server whose command is `uv` with the arguments
+`run --extra mcp geo-gate mcp`. Then ask something like "check content/my-post.md and
+fix what fails": the assistant calls `check_file`, edits the draft, and re-checks until
+it passes. Set `GEO_GATE_DB` if your database is not at `data/geo_gate.db`.
 
 ## Deploying to AWS
 
