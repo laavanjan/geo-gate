@@ -1,5 +1,8 @@
 # geo-gate
 
+[![CI](https://github.com/laavanjan/geo-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/laavanjan/geo-gate/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Pre-publish content checks and AI-search visibility tracking for a B2B marketing team.**
 
 Marketing teams publish blogs, press releases and case studies every week. Two questions
@@ -29,7 +32,7 @@ GA4 CSV in s3://…/ga4/ ──────────────────�
 
 | Part | What | Where |
 |---|---|---|
-| Rule checks | Title/description length, one H1, heading order, thin content, placeholders, link hygiene, image alt text, JSON-LD validity and required Article fields, answer-first opening, question headings, statistics without sources | [`geo_gate/checks.py`](geo_gate/checks.py) |
+| Rule checks | Title/description length, one H1, heading order, slug and canonical URL, thin content, placeholders, link hygiene, image alt text, JSON-LD validity and required Article fields, answer-first opening, question headings, statistics without sources | [`geo_gate/checks.py`](geo_gate/checks.py) |
 | Claim review | Claude flags statistics, superlatives, comparisons and compliance claims that need a source or softer wording; quotes it did not find in the draft are dropped | [`geo_gate/claims.py`](geo_gate/claims.py) |
 | Visibility tracker | Asks each buyer question with the web search tool, records which companies are named, in what order, and which domains are cited | [`geo_gate/visibility.py`](geo_gate/visibility.py), [`config/tracker.yaml`](config/tracker.yaml) |
 | GA4 | Imports a GA4 CSV export or pulls from the GA4 Data API; separates sessions from AI assistants (chatgpt.com, perplexity.ai, claude.ai, …) | [`geo_gate/ga4.py`](geo_gate/ga4.py) |
@@ -55,8 +58,10 @@ uv run geo-gate import-ga4 examples/ga4-sample.csv        # synthetic sample dat
 uv run geo-gate report --format html --out build/report.html
 ```
 
-`--json` prints machine-readable results; `--fail-on warn` makes warnings block too. In
-GitHub Actions, findings appear as inline annotations on the pull request.
+`--json` prints machine-readable results; `--fail-on warn` makes warnings block too, and
+`--min-score 85` fails any page scoring below 85. In GitHub Actions, findings appear as
+inline annotations on the pull request. If the `geo-gate` script is not on PATH, use
+`python -m geo_gate` instead.
 
 ## Using it from an MCP client
 
@@ -151,6 +156,20 @@ Operating it:
 - **The tracker measures a proxy.** Claude with web search is a stand-in for AI search
   engines, not a copy of ChatGPT or Perplexity. Its value is the trend week over week and
   the list of questions where competitors appear and the brand does not.
+
+## Limitations
+
+- **The tracker is a proxy.** It asks Claude with web search, not ChatGPT, Perplexity or
+  Google AI Overviews, and answers vary between runs. Use the trend over several weeks,
+  not one run; the report flags runs with too few answers.
+- **Mention matching is by name.** Aliases in the config catch product names, but a
+  company described without its name is missed, and a common word used as an alias can
+  match by accident.
+- **The rule checks are heuristics.** Length ranges and GEO hints are guidance; a press
+  release or a product page can reasonably break them.
+- **No model on the current demo deployment.** The public instance runs with
+  `Provider=none`, so the claim review and tracker are off there until a model is
+  configured.
 
 ## Project layout
 
