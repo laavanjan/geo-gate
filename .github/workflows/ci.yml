@@ -31,7 +31,7 @@ jobs:
       - name: Lint
         run: uv run --no-sync ruff check .
       - name: Test
-        run: uv run --no-sync pytest -q
+        run: uv run --no-sync pytest -q --cov=geo_gate --cov-report=term-missing:skip-covered
 
   lambda-bundle:
     # Catches packaging mistakes (missing files, wheels without an arm64 build) before deploy.
