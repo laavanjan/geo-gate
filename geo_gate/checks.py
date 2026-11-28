@@ -156,6 +156,29 @@ def placeholder_check(doc: Document) -> list[Finding]:
     return []
 
 
+@check
+def url_check(doc: Document) -> list[Finding]:
+    findings = []
+    slug = str(doc.front_matter.get("slug") or "").strip()
+    if slug and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        findings.append(Finding("seo.slug", WARN, f"Slug '{slug}' is not lowercase-with-hyphens.",
+                                "Use lowercase words joined by hyphens, e.g. "
+                                "'what-is-sovereign-ai'."))
+    if slug and len(slug) > 75:
+        findings.append(Finding("seo.slug_length", WARN, f"Slug is {len(slug)} characters.",
+                                "Keep slugs under 75 characters."))
+    if doc.source_format == "html":
+        if not doc.canonical:
+            findings.append(Finding("seo.canonical", WARN, "No canonical URL.",
+                                    "Add <link rel=\"canonical\" href=\"https://...\"> so "
+                                    "copies of the page don't compete with it."))
+        elif not urlparse(doc.canonical).scheme:
+            findings.append(Finding("seo.canonical", WARN,
+                                    f"Canonical URL '{doc.canonical}' is relative.",
+                                    "Use the full https:// URL."))
+    return findings
+
+
 # --------------------------------------------------------------------------- Links and images
 
 

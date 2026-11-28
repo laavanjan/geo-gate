@@ -46,6 +46,26 @@ def test_wrong_context_and_graph():
     assert "schema.faq" in found
 
 
+def test_slug_rules():
+    found = ids(run_checks(parse("---\ntitle: x\nslug: My_Post Title\n---\nbody")))
+    assert "seo.slug" in found
+    assert "seo.slug" not in ids(run_checks(parse("---\ntitle: x\nslug: my-post\n---\nb")))
+
+
+def test_html_canonical():
+    no_canonical = "<html><head><title>t</title></head><body><h1>x</h1></body></html>"
+    relative = no_canonical.replace("<title>", "<link rel='canonical' href='/p'><title>")
+    absolute = no_canonical.replace("<title>",
+                                    "<link rel='canonical' href='https://x.com/p'><title>")
+    messages = [
+        [f.message for f in run_checks(parse(page)).findings if f.check == "seo.canonical"]
+        for page in (no_canonical, relative, absolute)
+    ]
+    assert messages[0] == ["No canonical URL."]
+    assert "relative" in messages[1][0]
+    assert messages[2] == []
+
+
 def test_score_floor():
     report = run_checks(parse(""))
     assert 0 <= report.score <= 100
