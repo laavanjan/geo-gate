@@ -1,0 +1,6 @@
+# Store text files with LF in the repo so diffs and the Lambda bundle are the same on
+# every OS; PowerShell scripts keep CRLF so they run cleanly on Windows.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.db binary
