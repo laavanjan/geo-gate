@@ -24,6 +24,8 @@ env:
   CFN_ROLE: arn:aws:iam::539247461818:role/cfn-exec-geo-gate
   # Change to "anthropic" or "aws" once a model is set up (see README).
   PROVIDER: none
+  # The demo report uses synthetic GA4 data (examples/ga4-sample.csv); say so on the page.
+  REPORT_NOTICE: "The GA4 traffic below is synthetic sample data for this demo, not real traffic."
 
 jobs:
   deploy:
@@ -50,7 +52,7 @@ jobs:
         id: deploy
         shell: pwsh
         run: |
-          ./infra/deploy.ps1 -Region $env:AWS_REGION -Provider $env:PROVIDER -CfnRoleArn $env:CFN_ROLE
+          ./infra/deploy.ps1 -Region $env:AWS_REGION -Provider $env:PROVIDER -CfnRoleArn $env:CFN_ROLE -ReportNotice $env:REPORT_NOTICE
           $url = aws cloudformation describe-stacks --stack-name geo-gate --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
           "api_url=$url" >> $env:GITHUB_OUTPUT
       - name: Smoke test
@@ -60,4 +62,9 @@ jobs:
           curl --fail --silent --show-error --retry 3 --retry-delay 5 "${API_URL}health"
           code=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "${API_URL}check")
           test "$code" = "401" || { echo "expected 401 without a token, got $code"; exit 1; }
+          curl --fail --silent "${API_URL}" | grep -q "Is this draft ready to publish" \
+            || { echo "Try-it page is missing"; exit 1; }
+          curl --fail --silent -X POST -H "content-type: application/json" \
+            -d '{"content":"# Hello\n\nA short draft."}' "${API_URL}api/try" | grep -q '"score"' \
+            || { echo "public check failed"; exit 1; }
           echo "Deployed: $API_URL"
