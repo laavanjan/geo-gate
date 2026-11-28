@@ -26,6 +26,10 @@ Parameters:
       How the Lambdas call Claude. none = model features off (rule checks and reports only);
       anthropic = API key in SSM /geo-gate/anthropic-api-key; aws = Claude Platform on AWS
       (needs WorkspaceId).
+  ReportNotice:
+    Type: String
+    Default: ""
+    Description: Optional note shown at the top of the report, e.g. that demo data is synthetic.
   WorkspaceId:
     Type: String
     Default: ""
@@ -52,6 +56,7 @@ Globals:
         API_TOKEN_PARAM: /geo-gate/api-token
         ANTHROPIC_AWS_WORKSPACE_ID: !Ref WorkspaceId
         GEO_GATE_PROVIDER: !Ref Provider
+        REPORT_NOTICE: !Ref ReportNotice
 
 Resources:
   DataBucket:
@@ -197,7 +202,7 @@ Resources:
 
 Outputs:
   ApiUrl:
-    Description: Public report at /, token-protected POST /check and /track
+    Description: Try-it page at /, report at /report, token-protected POST /check and /track
     Value: !GetAtt ApiFunctionUrl.FunctionUrl
   DataBucketName:
     Description: Upload GA4 CSVs to ga4/ and an edited tracker config to config/tracker.yaml

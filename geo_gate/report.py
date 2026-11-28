@@ -49,9 +49,11 @@ def _share(store: Store, run_id: int) -> tuple[int, list[dict]]:
     return answered, rows
 
 
-def build_report(store: Store, today: date | None = None) -> dict:
+def build_report(store: Store, today: date | None = None, notice: str | None = None) -> dict:
+    """``notice`` is shown at the top of the report, e.g. to mark demo data as synthetic."""
     today = today or date.today()
-    report: dict = {"generated": today.isoformat(), "visibility": None, "traffic": None}
+    report: dict = {"generated": today.isoformat(), "visibility": None, "traffic": None,
+                    "notice": notice or None}
     runs = store.latest_runs(2)
     if runs:
         report["visibility"] = _visibility(store, runs)
@@ -193,6 +195,8 @@ def _small_note(answered: int) -> str:
 
 def to_markdown(r: dict) -> str:
     out = [f"# GEO weekly report - {r['generated']}", ""]
+    if r.get("notice"):
+        out += [f"> **Note:** {r['notice']}", ""]
     v = r["visibility"]
     if v:
         out += [
@@ -225,7 +229,7 @@ def to_markdown(r: dict) -> str:
                 f"{run['prompts']} prompts, {run['errors']} errors, {run['searches']} searches, "
                 f"about ${v['cost_usd']}._"]
     else:
-        out += ["_No tracker runs yet. Run `geo-gate track`._"]
+        out += ["_No tracker runs yet. The tracker needs a model; run `geo-gate track`._"]
 
     t = r["traffic"]
     out += ["", "## AI-referred traffic (GA4)", ""]
@@ -268,7 +272,9 @@ var(--line)}th{color:var(--muted);font-weight:600;font-size:13px}td.n,th.n{text-
 .us td{font-weight:600}.bar{height:6px;background:var(--line);border-radius:3px;min-width:80px}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
 .up{color:var(--good)}.down{color:var(--bad)}ul{padding-left:20px}.foot{color:var(--muted);
-font-size:13px;margin-top:28px}
+font-size:13px;margin-top:28px}.notice{border:1px solid var(--line);border-left:4px solid
+var(--accent);background:var(--card);border-radius:6px;padding:10px 14px;margin:0 0 24px}
+nav{display:flex;gap:18px;margin:0 0 24px;font-size:14px}a{color:var(--accent)}
 """
 
 
@@ -281,8 +287,13 @@ def to_html(r: dict) -> str:
     parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
              f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
              f"<title>GEO weekly report {e(r['generated'])}</title><style>{_CSS}</style>"
-             f"</head><body><main><h1>GEO weekly report</h1>"
+             f"</head><body><main>"
+             + (f"<nav><a href='{e(r['home'])}'>Try the checker</a><a href='{e(r['home'])}report'>"
+                f"Weekly report</a></nav>" if r.get("home") else "")
+             + "<h1>GEO weekly report</h1>"
              f"<p class='sub'>Generated {e(r['generated'])}</p>"]
+    if r.get("notice"):
+        parts.append(f"<p class='notice' role='note'><b>Note:</b> {e(r['notice'])}</p>")
     v, t = r["visibility"], r["traffic"]
     kpis = []
     if v:
@@ -329,7 +340,9 @@ def to_html(r: dict) -> str:
                      f"{e(run['model'] or '')}: {run['prompts']} prompts, {run['errors']} errors,"
                      f" {run['searches']} searches, about ${v['cost_usd']}.</p>")
     else:
-        parts.append("<p class='sub'>No tracker runs yet.</p>")
+        parts.append("<p class='sub'>No tracker runs yet. The tracker asks AI search a set of "
+                     "buyer questions each week and needs a model, which this deployment "
+                     "does not have configured.</p>")
 
     parts.append("<h2>AI-referred traffic (GA4)</h2>")
     if t:

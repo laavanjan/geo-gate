@@ -128,6 +128,16 @@ def test_empty_report_renders():
     data = build_report(Store(":memory:"))
     assert "No tracker runs yet" in to_markdown(data)
     assert "No GA4 data" in to_html(data)
+    assert "Note:" not in to_html(data) and "<nav>" not in to_html(data)
+
+
+def test_notice_and_navigation():
+    data = build_report(Store(":memory:"), notice="Sample <data> only")
+    data["home"] = "./"
+    page = to_html(data)
+    assert "Sample &lt;data&gt; only" in page  # escaped
+    assert "<a href='./'>Try the checker</a>" in page
+    assert "> **Note:** Sample <data> only" in to_markdown(data)
 
 
 def test_ga4_csv_export(tmp_path):

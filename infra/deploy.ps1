@@ -12,7 +12,9 @@ param(
     # Claude Platform on AWS workspace (wrkspc_...) in -Region, for -Provider aws.
     [string]$WorkspaceId = $env:ANTHROPIC_AWS_WORKSPACE_ID,
     # Optional CloudFormation service role (CI passes cfn-exec-geo-gate from github-oidc.yaml).
-    [string]$CfnRoleArn = ""
+    [string]$CfnRoleArn = "",
+    # Note shown at the top of the report (e.g. "GA4 data is synthetic sample data").
+    [string]$ReportNotice = ""
 )
 if ($Provider -eq "aws" -and -not $WorkspaceId) { throw "-Provider aws needs -WorkspaceId wrkspc_..." }
 $ErrorActionPreference = "Stop"
@@ -48,7 +50,7 @@ $packaged = Join-Path $root "build\packaged.yaml"
 aws cloudformation package --template-file (Join-Path $PSScriptRoot "template.yaml") --s3-bucket $artifacts --s3-prefix $Stack --output-template-file $packaged @aws | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Package failed." }
 
-$params = @("Model=$Model", "Provider=$Provider", "WorkspaceId=$WorkspaceId")
+$params = @("Model=$Model", "Provider=$Provider", "WorkspaceId=$WorkspaceId", "ReportNotice=$ReportNotice")
 if ($AlertEmail) { $params += "AlertEmail=$AlertEmail" }
 $overrides = @("--parameter-overrides") + $params
 if ($CfnRoleArn) { $overrides += @("--role-arn", $CfnRoleArn) }
