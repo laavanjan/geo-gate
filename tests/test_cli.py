@@ -52,6 +52,23 @@ def test_check_logs_to_db_and_fail_on_warn(tmp_path, root):
     assert cli.main(["check", str(draft), "--fail-on", "warn"]) == 1
 
 
+def test_min_score(root, capsys):
+    bad = str(root / "examples" / "bad-draft.md")
+    good = str(root / "content" / "sovereign-ai-guide.md")
+    assert cli.main(["check", good, "--min-score", "95"]) == 0
+    assert cli.main(["check", bad, "--min-score", "0"]) == 1  # still fails on errors
+    assert "below --min-score" not in capsys.readouterr().out
+
+
+def test_min_score_alone_can_fail(tmp_path, capsys):
+    draft = tmp_path / "warn.md"
+    draft.write_text("---\ntitle: Short\ndescription: " + "d" * 100 + "\n---\n\nText.\n",
+                     encoding="utf-8")
+    assert cli.main(["check", str(draft)]) == 0
+    assert cli.main(["check", str(draft), "--min-score", "95"]) == 1
+    assert "below --min-score 95" in capsys.readouterr().out
+
+
 def test_check_missing_file_and_no_targets(capsys):
     assert cli.main(["check"]) == 2
     assert cli.main(["check", "does-not-exist.md"]) == 1

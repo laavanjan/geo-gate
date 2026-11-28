@@ -59,9 +59,12 @@ def cmd_check(args: argparse.Namespace) -> int:
             continue
         results[target] = result
         blocking = result["errors"] + (result["warnings"] if args.fail_on == "warn" else 0)
-        failed = failed or blocking > 0
+        below = args.min_score is not None and result["score"] < args.min_score
+        failed = failed or blocking > 0 or below
         if not args.json:
             _print_report(target, result)
+            if below:
+                print(f"  score {result['score']} is below --min-score {args.min_score}")
         if args.db:
             from .store import Store
 
@@ -146,6 +149,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--llm", action="store_true", help="Also run the Claude claim review")
     c.add_argument("--json", action="store_true", help="Print JSON instead of text")
     c.add_argument("--fail-on", choices=["error", "warn"], default="error")
+    c.add_argument("--min-score", type=int, metavar="N",
+                   help="Also fail when a page scores below N (0-100)")
     c.add_argument("--db", help="Also log results to this SQLite file")
     c.set_defaults(func=cmd_check)
 
