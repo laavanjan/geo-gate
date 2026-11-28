@@ -95,6 +95,41 @@ def test_api_check_requires_token(api):
     assert json.loads(ok["body"])["passed"] is False
 
 
+def test_api_track_starts_the_tracker_in_the_background(api, monkeypatch):
+    calls = []
+
+    class FakeLambda:
+        def invoke(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(api, "TRACKER_FUNCTION", "tracker-fn")
+    monkeypatch.setattr(api.boto3, "client", lambda name: FakeLambda())
+    assert api.api_handler(event("POST", "/track"), None)["statusCode"] == 401
+    resp = api.api_handler(event("POST", "/track", token="secret-token"), None)
+    assert resp["statusCode"] == 202
+    assert calls == [{"FunctionName": "tracker-fn", "InvocationType": "Event", "Payload": b"{}"}]
+
+
+def test_api_hides_internal_errors(api, monkeypatch):
+    def boom(key):
+        raise RuntimeError("bucket exploded")
+
+    monkeypatch.setattr(api, "_get_object", boom)
+    resp = api.api_handler(event("GET", "/report"), None)
+    assert resp["statusCode"] == 500
+    assert "exploded" not in resp["body"]
+
+
+def test_api_accepts_x_api_key_and_base64_bodies(api):
+    import base64
+
+    ev = event("POST", "/check")
+    ev["headers"] = {"X-Api-Key": "secret-token"}
+    ev["body"] = base64.b64encode(json.dumps({"content": "# Hi\n\ntext"}).encode()).decode()
+    ev["isBase64Encoded"] = True
+    assert api.api_handler(ev, None)["statusCode"] == 200
+
+
 def test_api_check_bad_input(api):
     bad = event("POST", "/check", None, "secret-token")
     bad["body"] = "not json"
