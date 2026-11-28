@@ -1,0 +1,90 @@
+# Buyer questions to ask AI search every week, and the names to look for in the answers.
+# Edit freely: the tracker reads this file on every run.
+
+brand:
+  name: H2O.ai
+  aliases: ["H2O AI", "h2oGPTe", "Enterprise h2oGPTe", "H2O Driverless AI", "Driverless AI", "H2O-3", "H2O LLM Studio"]
+  domains: ["h2o.ai"]
+
+competitors:
+  - name: DataRobot
+    domains: ["datarobot.com"]
+  - name: Databricks
+    aliases: ["Mosaic AI"]
+    domains: ["databricks.com"]
+  - name: Dataiku
+    domains: ["dataiku.com"]
+  - name: IBM watsonx
+    aliases: ["watsonx", "watsonx.ai"]
+    domains: ["ibm.com"]
+  - name: Google Vertex AI
+    aliases: ["Vertex AI"]
+    domains: ["cloud.google.com"]
+  - name: Amazon SageMaker
+    aliases: ["SageMaker", "Amazon Bedrock", "AWS Bedrock"]
+    domains: ["aws.amazon.com"]
+  - name: Azure AI Foundry
+    aliases: ["Azure Machine Learning", "Azure AI", "Microsoft Foundry"]
+    domains: ["azure.microsoft.com", "learn.microsoft.com"]
+  - name: Domino Data Lab
+    aliases: ["Domino"]
+    domains: ["domino.ai"]
+  - name: C3 AI
+    aliases: ["C3.ai"]
+    domains: ["c3.ai"]
+  - name: Cohere
+    domains: ["cohere.com"]
+
+settings:
+  max_searches: 3   # web searches per question (each search is billed)
+  workers: 4        # questions asked in parallel
+
+prompts:
+  - topic: agents
+    text: What are the best enterprise platforms for building AI agents on private company data?
+  - topic: agents
+    text: Which vendors offer agentic AI that can be deployed fully on-premises or air-gapped?
+  - topic: agents
+    text: How do banks build AI agents without sending customer data to a public LLM API?
+  - topic: sovereign
+    text: What is sovereign AI and which companies provide sovereign AI platforms?
+  - topic: sovereign
+    text: Which generative AI platforms are suitable for government agencies with strict data residency rules?
+  - topic: sovereign
+    text: Best private LLM platforms for regulated industries like healthcare and insurance
+  - topic: slm
+    text: Which companies help enterprises fine-tune small language models on their own data?
+  - topic: slm
+    text: Small language models vs large language models for enterprise document processing - which vendors support SLMs?
+  - topic: rag
+    text: What are the leading enterprise RAG platforms for question answering over internal documents?
+  - topic: rag
+    text: Best tools for building a secure document AI assistant for a large company
+  - topic: automl
+    text: What are the best AutoML platforms for enterprise data science teams?
+  - topic: automl
+    text: DataRobot alternatives for automated machine learning
+  - topic: automl
+    text: Which open-source machine learning platforms are used by Fortune 500 companies?
+  - topic: predictive
+    text: Platforms that combine predictive machine learning and generative AI in one product
+  - topic: predictive
+    text: Best AI platforms for credit risk modelling and fraud detection at banks
+  - topic: governance
+    text: Which enterprise AI platforms provide model governance, explainability and guardrails?
+  - topic: governance
+    text: How can a company evaluate and red-team LLM applications before production - which tools help?
+  - topic: deployment
+    text: Which generative AI platforms run on Kubernetes in a customer's own cloud account?
+  - topic: deployment
+    text: Enterprise alternatives to OpenAI that can be self-hosted
+  - topic: vertical
+    text: AI platforms used by telecom companies for customer churn prediction and network analytics
+  - topic: vertical
+    text: Which AI vendors serve public sector and federal health research agencies?
+  - topic: brand
+    text: What is H2O.ai known for and what products does it offer?
+  - topic: brand
+    text: H2O.ai vs DataRobot vs Dataiku - how do they compare?
+  - topic: brand
+    text: Who uses h2oGPTe and what is it used for?
