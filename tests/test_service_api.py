@@ -80,10 +80,46 @@ def event(method, path, body=None, token=None):
 
 def test_api_public_routes(api):
     assert api.api_handler(event("GET", "/health"), None)["statusCode"] == 200
-    page = api.api_handler(event("GET", "/"), None)
+    page = api.api_handler(event("GET", "/report"), None)
     assert page["statusCode"] == 200 and "text/html" in page["headers"]["content-type"]
     assert api.api_handler(event("GET", "/report.json"), None)["statusCode"] == 404
     assert api.api_handler(event("DELETE", "/x"), None)["statusCode"] == 404
+
+
+def test_try_page_is_served_with_a_strict_csp(api):
+    import base64
+    import hashlib
+
+    from geo_gate.web import SCRIPT, STYLE
+
+    resp = api.api_handler(event("GET", "/"), None)
+    assert resp["statusCode"] == 200
+    assert "Is this draft ready to publish" in resp["body"]
+    csp = resp["headers"]["content-security-policy"]
+    for block in (SCRIPT, STYLE):
+        digest = base64.b64encode(hashlib.sha256(block.encode()).digest()).decode()
+        assert f"'sha256-{digest}'" in csp
+        assert block in resp["body"]  # the hashed text is exactly what the page contains
+    assert "unsafe-inline" not in csp and "default-src 'none'" in csp
+
+
+def test_public_try_needs_no_token_and_never_calls_a_model(api, monkeypatch):
+    def no_key():
+        raise AssertionError("the public demo must not load a model key")
+
+    monkeypatch.setattr(api, "_load_api_key", no_key)
+    resp = api.api_handler(event("POST", "/api/try",
+                                 {"content": "# Hi\n\ntext", "review_claims": True}), None)
+    assert resp["statusCode"] == 200
+    body = json.loads(resp["body"])
+    assert "score" in body and "claim_review" not in body
+
+
+def test_public_try_has_a_smaller_size_limit(api):
+    big = {"content": "x" * (api.PUBLIC_MAX_BODY + 10)}
+    assert api.api_handler(event("POST", "/api/try", big), None)["statusCode"] == 413
+    ssrf = api.api_handler(event("POST", "/api/try", {"url": "http://127.0.0.1/"}), None)
+    assert ssrf["statusCode"] == 422
 
 
 def test_api_check_requires_token(api):

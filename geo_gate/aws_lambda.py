@@ -34,6 +34,7 @@ KEY_PARAM = os.environ.get("ANTHROPIC_KEY_PARAM", "/geo-gate/anthropic-api-key")
 TOKEN_PARAM = os.environ.get("API_TOKEN_PARAM", "/geo-gate/api-token")
 TRACKER_FUNCTION = os.environ.get("TRACKER_FUNCTION", "")
 MAX_BODY = 1_000_000
+PUBLIC_MAX_BODY = 200_000
 
 _s3 = boto3.client("s3")
 _secrets: dict[str, str] = {}
@@ -64,17 +65,19 @@ def _load_api_key() -> None:
         os.environ["ANTHROPIC_API_KEY"] = _secret(KEY_PARAM)
 
 
-def _response(status: int, body: Any, content_type: str = "application/json") -> dict:
+def _response(
+    status: int, body: Any, content_type: str = "application/json", csp: str | None = None
+) -> dict:
     text = body if isinstance(body, str) else json.dumps(body, default=str)
-    return {
-        "statusCode": status,
-        "headers": {
-            "content-type": content_type,
-            "cache-control": "no-store",
-            "x-content-type-options": "nosniff",
-        },
-        "body": text,
+    headers = {
+        "content-type": content_type,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
     }
+    if csp:
+        headers["content-security-policy"] = csp
+    return {"statusCode": status, "headers": headers, "body": text}
 
 
 def _authorized(headers: dict[str, str]) -> bool:
@@ -108,7 +111,13 @@ def api_handler(event: dict, context: Any) -> dict:
     try:
         if method == "GET" and path == "/health":
             return _response(200, {"ok": True})
-        if method == "GET" and path in ("/", "/report"):
+        if method == "GET" and path == "/":
+            from .web import CSP, PAGE
+
+            return _response(200, PAGE, "text/html; charset=utf-8", csp=CSP)
+        if method == "POST" and path == "/api/try":
+            return _check(event, public=True)
+        if method == "GET" and path == "/report":
             found = _get_object(REPORT_PREFIX + "latest.html")
             if not found:
                 return _response(404, "<p>No report yet. The first weekly run creates it.</p>",
@@ -133,22 +142,25 @@ def api_handler(event: dict, context: Any) -> dict:
         return _response(500, {"error": "Internal error; see CloudWatch logs."})
 
 
-def _check(event: dict) -> dict:
+def _check(event: dict, public: bool = False) -> dict:
+    """Run a check. ``public`` is the open demo: rule checks only, smaller bodies."""
     from .fetch import FetchError
     from .service import check_content
 
+    limit = PUBLIC_MAX_BODY if public else MAX_BODY
     raw = event.get("body") or ""
     if event.get("isBase64Encoded"):
         raw = base64.b64decode(raw).decode("utf-8", errors="replace")
-    if len(raw) > MAX_BODY:
-        return _response(413, {"error": "Body is larger than 1 MB."})
+    if len(raw) > limit:
+        return _response(413, {"error": f"Body is larger than {limit // 1000} KB."})
     try:
         body = json.loads(raw or "{}")
     except json.JSONDecodeError:
         return _response(400, {"error": "Body must be JSON."})
     if not isinstance(body, dict):
         return _response(400, {"error": "Body must be a JSON object."})
-    use_llm = bool(body.get("review_claims"))
+    # The open demo never calls a model, so it cannot run up a bill.
+    use_llm = bool(body.get("review_claims")) and not public
     if use_llm:
         _load_api_key()
     try:
@@ -197,7 +209,8 @@ def tracker_handler(event: dict, context: Any) -> dict:
             run_id = run_tracker(load_config(config_path), store, limit=limit)
         else:
             log.info("no model configured; skipping the tracker and rebuilding the report")
-        data = build_report(store)
+        data = build_report(store, notice=os.environ.get("REPORT_NOTICE"))
+        data["home"] = "./"  # the report is served at /report, next to the Try-it page
     finally:
         store.close()
 
