@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+data/
+.env
+
+# Claude Code
+.claude/
+.mcp.json
+CLAUDE.md
+CLAUDE.local.md
