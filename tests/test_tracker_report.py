@@ -107,8 +107,10 @@ def test_run_and_report_end_to_end():
 
     md = to_markdown(data)
     assert "66.7%" in md and "chatgpt.com" in md
+    assert v["small_sample"] and "only 3 answers" in md and "33 points" in md
     html = to_html(data)
     assert html.startswith("<!doctype html>") and "H2O.ai" in html
+    assert "Small sample" in html
 
 
 def test_all_failures_raise():

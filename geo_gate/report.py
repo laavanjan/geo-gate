@@ -19,6 +19,10 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50),
 }
 SEARCH_PRICE = 10.0 / 1000
+# Below this many answered questions, one answer moves the rate by 10+ points.
+SMALL_SAMPLE = 10
+SMALL_SAMPLE_NOTE = ("Small sample: only {n} answers in this run, so one answer moves the "
+                     "rate by {step} points. Read week-over-week changes with care.")
 
 
 def _pct(n: int, d: int) -> float:
@@ -106,6 +110,7 @@ def _visibility(store: Store, runs: list[dict]) -> dict:
         "run": current,
         "brand": brand_name,
         "answered": answered,
+        "small_sample": answered < SMALL_SAMPLE,
         "brand_rate": brand["rate"] if brand else 0.0,
         "brand_cited": brand["cited"] if brand else 0,
         "brand_change": brand["change"] if brand else None,
@@ -181,6 +186,11 @@ def _change(cur: int, prev: int) -> str:
     return f"{100.0 * (cur - prev) / prev:+.0f}%"
 
 
+def _small_note(answered: int) -> str:
+    step = round(100 / answered) if answered else 100
+    return SMALL_SAMPLE_NOTE.format(n=answered, step=step)
+
+
 def to_markdown(r: dict) -> str:
     out = [f"# GEO weekly report - {r['generated']}", ""]
     v = r["visibility"]
@@ -192,6 +202,10 @@ def to_markdown(r: dict) -> str:
             f"({_signed(v['brand_change'])} vs last run) and was cited as a source "
             f"{v['brand_cited']} times.",
             "",
+        ]
+        if v["small_sample"]:
+            out += [f"> {_small_note(v['answered'])}", ""]
+        out += [
             "| Company | Answers mentioning | Mentioned first | Cited | Change |",
             "|---|---|---|---|---|",
         ]
@@ -283,6 +297,8 @@ def to_html(r: dict) -> str:
             f"<div class='kpi'><b>{b}</b><span>{s}</span></div>" for b, s in kpis) + "</div>")
 
     parts.append("<h2>AI search visibility</h2>")
+    if v and v["small_sample"]:
+        parts.append(f"<p class='sub'>{e(_small_note(v['answered']))}</p>")
     if v:
         rows = "".join(
             f"<tr class='{'us' if s['is_brand'] else ''}'><td>{e(s['entity'])}</td>"
