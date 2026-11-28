@@ -33,11 +33,11 @@ jobs:
     # No `environment:` here on purpose: it changes the OIDC subject claim, and the AWS
     # role only trusts `repo:laavanjan/geo-gate:ref:refs/heads/main`.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Deploy exactly the commit CI tested, not whatever main is now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
