@@ -1,0 +1,37 @@
+name: Content gate
+
+# Blocks a pull request when a changed draft in content/ fails the pre-publish checks.
+# The Claude claim review runs too when the ANTHROPIC_API_KEY secret is set.
+on:
+  pull_request:
+    paths: ["content/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv --python 3.12 && uv pip install -e .
+      - name: Find changed drafts
+        id: changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only --diff-filter=AM "origin/$BASE_REF...HEAD" -- 'content/*.md' 'content/**/*.md' | tr '\n' ' ')
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+      - name: Check drafts
+        if: steps.changed.outputs.files != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FILES: ${{ steps.changed.outputs.files }}  # via env, never inlined into the script
+        run: |
+          flags=""
+          if [ -n "$ANTHROPIC_API_KEY" ]; then flags="--llm"; fi
+          # shellcheck disable=SC2086
+          uv run --no-sync geo-gate check $flags $FILES
