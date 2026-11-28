@@ -25,6 +25,29 @@ class Link:
 class Image:
     src: str
     alt: str
+    decorative: bool = False  # alt="" or role/aria marks it as decoration: no alt needed
+
+
+# Attributes lazy-loading scripts use for the real address before the image loads.
+_LAZY_SRC = ("src", "data-src", "data-lazy-src", "data-original", "data-delayed-url")
+
+
+def image_from_attrs(a: dict[str, str]) -> Image | None:
+    """Build an Image from <img> attributes, or None for a placeholder with no address.
+
+    Placeholders (no src at all, e.g. lazy-loaded icons in a page template) are not images
+    the author added, so they are not reported. An explicit empty alt (alt="") is the
+    standard way to mark an image as decorative, which is correct, not missing.
+    """
+    src = next((a[k].strip() for k in _LAZY_SRC if (a.get(k) or "").strip()), "")
+    if not src:
+        return None
+    decorative = (
+        ("alt" in a and not (a["alt"] or "").strip())
+        or (a.get("role") or "").lower() in ("presentation", "none")
+        or (a.get("aria-hidden") or "").lower() == "true"
+    )
+    return Image(src=src, alt=(a.get("alt") or "").strip(), decorative=decorative)
 
 
 @dataclass
@@ -119,8 +142,9 @@ def parse_markdown(source: str) -> Document:
 
     doc.images = [Image(src=src, alt=alt.strip()) for alt, src in _IMAGE.findall(prose)]
     for tag in _HTML_IMG.findall(prose):
-        a = _attrs(tag)
-        doc.images.append(Image(src=a.get("src", ""), alt=a.get("alt", "").strip()))
+        image = image_from_attrs(_attrs(tag))
+        if image:
+            doc.images.append(image)
     doc.links = [
         Link(href=href, text=_strip_inline_markdown(text)) for text, href in _LINK.findall(prose)
     ]
@@ -178,8 +202,10 @@ class _PageParser(HTMLParser):
         elif tag == "link" and "canonical" in a.get("rel", "").lower().split():
             self.doc.canonical = a.get("href", "").strip()
         elif tag == "img":
-            alt = a.get("alt", "").strip()
-            self.doc.images.append(Image(src=a.get("src", ""), alt=alt))
+            image = image_from_attrs(a)
+            if image:
+                self.doc.images.append(image)
+            alt = (a.get("alt") or "").strip()
             if self._link_href is not None and alt:
                 self._link_text.append(f" {alt} ")  # an image link is named by its alt text
         elif tag == "a" and "href" in a:
