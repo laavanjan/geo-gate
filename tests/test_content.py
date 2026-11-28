@@ -75,6 +75,32 @@ def test_html_parse():
     assert "var h1" not in doc.text and "color" not in doc.text
 
 
+def test_placeholder_and_decorative_images():
+    doc = parse(
+        "<html><body>"
+        '<img alt="">'                                  # placeholder: no address at all
+        '<img data-delayed-url="https://x/a.png">'      # lazy-loaded: real address, no alt
+        '<img src="b.png" alt="">'                      # decorative by design
+        '<img src="c.png" role="presentation">'         # decorative by role
+        '<img src="d.png" aria-hidden="true">'          # hidden from screen readers
+        '<img src="e.png" alt="Chart of results">'      # described
+        '<img src="f.png">'                             # missing alt: the real problem
+        "</body></html>"
+    )
+    images = {img.src: img for img in doc.images}
+    assert set(images) == {"https://x/a.png", "b.png", "c.png", "d.png", "e.png", "f.png"}
+    assert [s for s, img in images.items() if img.decorative] == ["b.png", "c.png", "d.png"]
+
+
+def test_image_alt_check_ignores_placeholders_and_decorative_images():
+    from geo_gate.checks import run_checks
+
+    page = ('<html><body><img><img alt=""><img src="x.png" alt="">'
+            '<img src="y.png"></body></html>')
+    [finding] = [f for f in run_checks(parse(page)).findings if f.check == "a11y.image_alt"]
+    assert finding.message == "1 image(s) have no alt text: y.png"
+
+
 def test_html_icon_links_use_accessible_names():
     doc = parse('<html><body><a href="/gh" aria-label="GitHub"><svg></svg></a>'
                 '<a href="/x"><img src="x.png" alt="X profile"></a><a href="/e"></a></body></html>')

@@ -216,7 +216,7 @@ def _is_internal(href: str) -> bool:
 
 @check
 def image_alt_check(doc: Document) -> list[Finding]:
-    missing = [img.src or "(no src)" for img in doc.images if not img.alt]
+    missing = [img.src for img in doc.images if not img.alt and not img.decorative]
     if missing:
         return [Finding("a11y.image_alt", WARN,
                         f"{len(missing)} image(s) have no alt text: {', '.join(missing[:5])}",
