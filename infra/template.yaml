@@ -1,0 +1,206 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  geo-gate - pre-publish content checks API and weekly AI-search visibility tracker.
+  Everything here fits in the AWS free tier at this volume: two Lambdas, one S3 bucket,
+  one EventBridge schedule, SSM standard parameters and two CloudWatch alarms.
+
+Parameters:
+  Schedule:
+    Type: String
+    Default: cron(0 6 ? * MON *)
+    Description: When the tracker runs (UTC). Default is Mondays 06:00 UTC.
+  Model:
+    Type: String
+    Default: claude-opus-5-5
+    Description: Claude model used for the claim review and the tracker.
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email for failure alarms (confirm the SNS email to activate).
+  Provider:
+    Type: String
+    Default: none
+    AllowedValues: [none, anthropic, aws]
+    Description: >
+      How the Lambdas call Claude. none = model features off (rule checks and reports only);
+      anthropic = API key in SSM /geo-gate/anthropic-api-key; aws = Claude Platform on AWS
+      (needs WorkspaceId).
+  WorkspaceId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^wrkspc_[A-Za-z0-9]+$"
+    Description: >
+      Claude Platform on AWS workspace ID (wrkspc_...) in this stack's region. When set, the
+      Lambdas call Claude with their IAM role and no Anthropic API key is needed.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  HasWorkspace: !Not [!Equals [!Ref WorkspaceId, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 512
+    Environment:
+      Variables:
+        DATA_BUCKET: !Ref DataBucket
+        GEO_GATE_MODEL: !Ref Model
+        GEO_GATE_CONFIG: config/tracker.yaml
+        ANTHROPIC_KEY_PARAM: /geo-gate/anthropic-api-key
+        API_TOKEN_PARAM: /geo-gate/api-token
+        ANTHROPIC_AWS_WORKSPACE_ID: !Ref WorkspaceId
+        GEO_GATE_PROVIDER: !Ref Provider
+
+Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 30 }
+
+  TrackerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../build/lambda   # per function: `cloudformation package` ignores Globals
+      Handler: geo_gate.aws_lambda.tracker_handler
+      Timeout: 900
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref DataBucket }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/geo-gate/anthropic-api-key
+      Events:
+        Weekly:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref Schedule
+            RetryPolicy: { MaximumRetryAttempts: 0 }
+
+  TrackerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${TrackerFunction}
+      RetentionInDays: 30
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../build/lambda
+      Handler: geo_gate.aws_lambda.api_handler
+      Timeout: 120
+      Environment:
+        Variables:
+          TRACKER_FUNCTION: !Ref TrackerFunction
+      FunctionUrlConfig:
+        AuthType: NONE   # POST routes check a bearer token from SSM inside the function
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref DataBucket }
+        - LambdaInvokePolicy: { FunctionName: !Ref TrackerFunction }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource:
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/geo-gate/anthropic-api-key
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/geo-gate/api-token
+
+  # Claude Platform on AWS: both functions sign Claude requests with their own role.
+  ClaudeOnAwsPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasWorkspace
+    Properties:
+      PolicyName: claude-platform-on-aws-inference
+      Roles: [!Ref TrackerFunctionRole, !Ref ApiFunctionRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - aws-external-anthropic:CreateInference
+              - aws-external-anthropic:CountTokens
+              - aws-external-anthropic:GetModel
+              - aws-external-anthropic:ListModels
+              - aws-external-anthropic:GetWorkspace
+            Resource: !Sub arn:${AWS::Partition}:aws-external-anthropic:${AWS::Region}:${AWS::AccountId}:workspace/${WorkspaceId}
+          - Effect: Allow
+            Action: [sts:GetWebIdentityToken, sts:TagGetWebIdentityToken]
+            Resource: "*"
+
+  # Public function URLs need lambda:InvokeFunction granted through the URL as well.
+  ApiUrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ApiFunction}
+      RetentionInDays: 14
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlertEmail
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  TrackerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The weekly geo-gate tracker run failed.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref TrackerFunction }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlertEmail, [!Ref AlertTopic], !Ref AWS::NoValue]
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The geo-gate API is throwing errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref ApiFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlertEmail, [!Ref AlertTopic], !Ref AWS::NoValue]
+
+Outputs:
+  ApiUrl:
+    Description: Public report at /, token-protected POST /check and /track
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  DataBucketName:
+    Description: Upload GA4 CSVs to ga4/ and an edited tracker config to config/tracker.yaml
+    Value: !Ref DataBucket
+  TrackerFunctionName:
+    Value: !Ref TrackerFunction
