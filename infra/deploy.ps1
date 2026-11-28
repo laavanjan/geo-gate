@@ -10,7 +10,9 @@ param(
     [ValidateSet("none", "anthropic", "aws")]
     [string]$Provider = "none",
     # Claude Platform on AWS workspace (wrkspc_...) in -Region, for -Provider aws.
-    [string]$WorkspaceId = $env:ANTHROPIC_AWS_WORKSPACE_ID
+    [string]$WorkspaceId = $env:ANTHROPIC_AWS_WORKSPACE_ID,
+    # Optional CloudFormation service role (CI passes cfn-exec-geo-gate from github-oidc.yaml).
+    [string]$CfnRoleArn = ""
 )
 if ($Provider -eq "aws" -and -not $WorkspaceId) { throw "-Provider aws needs -WorkspaceId wrkspc_..." }
 $ErrorActionPreference = "Stop"
@@ -49,6 +51,7 @@ if ($LASTEXITCODE -ne 0) { throw "Package failed." }
 $params = @("Model=$Model", "Provider=$Provider", "WorkspaceId=$WorkspaceId")
 if ($AlertEmail) { $params += "AlertEmail=$AlertEmail" }
 $overrides = @("--parameter-overrides") + $params
+if ($CfnRoleArn) { $overrides += @("--role-arn", $CfnRoleArn) }
 aws cloudformation deploy --template-file $packaged --stack-name $Stack --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --no-fail-on-empty-changeset @overrides @aws
 if ($LASTEXITCODE -ne 0) { throw "Deploy failed. See: aws cloudformation describe-stack-events --stack-name $Stack" }
 
