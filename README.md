@@ -18,25 +18,26 @@ geo-gate answers both, from the command line, from a GitHub pull request, from a
 client such as Claude Code or Claude Desktop, and from a small API on AWS that rebuilds a
 report every week.
 
-```mermaid
-flowchart TB
-    subgraph weekly["Every week: AWS Lambda on a schedule"]
-        direction LR
-        E["Weekly run<br/>EventBridge"] --> F["Ask AI search<br/>buyer questions"]
-        F --> G["Store results<br/>SQLite on S3"]
-        H["GA4 export<br/>AI-referred traffic"] --> G
-        G --> I["Weekly report<br/>share of voice"]
-    end
-    subgraph gate["Before publishing: Try-it page, CLI, GitHub PR check, MCP"]
-        direction LR
-        A["Draft or URL<br/>post, release, page"] --> B["Rule checks<br/>SEO, schema, GEO"]
-        B --> C["Claim review<br/>Claude, optional"]
-        C --> D["Score and fixes<br/>ready or not"]
-    end
+**Before publishing**: the Try-it page, the CLI, a GitHub pull request check or an MCP client.
 
+```mermaid
+flowchart LR
+    A["Draft or URL<br/>post, release, page"] --> B["Rule checks<br/>SEO, schema, GEO"]
+    B --> C["Claim review<br/>Claude, optional"]
+    C --> D["Score and fixes<br/>ready or not"]
     classDef check fill:#EEEDFE,stroke:#534AB7,color:#3C3489
-    classDef track fill:#E1F5EE,stroke:#0F6E56,color:#085041
     class A,B,C,D check
+```
+
+**Every week**: an AWS Lambda on a schedule.
+
+```mermaid
+flowchart LR
+    E["Weekly run<br/>EventBridge"] --> F["Ask AI search<br/>buyer questions"]
+    F --> G["Store results<br/>SQLite on S3"]
+    H["GA4 export<br/>AI-referred traffic"] --> G
+    G --> I["Weekly report<br/>share of voice"]
+    classDef track fill:#E1F5EE,stroke:#0F6E56,color:#085041
     class E,F,G,H,I track
 ```
 
