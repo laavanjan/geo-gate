@@ -18,14 +18,27 @@ geo-gate answers both, from the command line, from a GitHub pull request, from a
 client such as Claude Code or Claude Desktop, and from a small API on AWS that rebuilds a
 report every week.
 
-```
-Draft (content/*.md) ─► geo-gate check ─► rule checks (SEO, JSON-LD, GEO) ─┐
-                         (CLI, CI, MCP, API)  Claude claim review ──────────┴─► pass / fail + fixes
+**Before publishing**: the Try-it page, the CLI, a GitHub pull request check or an MCP client.
 
-Weekly (EventBridge) ─► tracker Lambda ─► Claude + web search on 24 buyer questions
-                                         ─► mentions + citations ─► SQLite on S3
-GA4 CSV in s3://…/ga4/ ──────────────────► AI-referred sessions ─┘
-                                         ─► report.html / .md / .json ─► GET /report
+```mermaid
+flowchart LR
+    A["Draft or URL<br/>post, release, page"] --> B["Rule checks<br/>SEO, schema, GEO"]
+    B --> C["Claim review<br/>Claude, optional"]
+    C --> D["Score and fixes<br/>ready or not"]
+    classDef check fill:#EEEDFE,stroke:#534AB7,color:#3C3489
+    class A,B,C,D check
+```
+
+**Every week**: an AWS Lambda on a schedule.
+
+```mermaid
+flowchart LR
+    E["Weekly run<br/>EventBridge"] --> F["Ask AI search<br/>buyer questions"]
+    F --> G["Store results<br/>SQLite on S3"]
+    H["GA4 export<br/>AI-referred traffic"] --> G
+    G --> I["Weekly report<br/>share of voice"]
+    classDef track fill:#E1F5EE,stroke:#0F6E56,color:#085041
+    class E,F,G,H,I track
 ```
 
 ## What it does
@@ -40,6 +53,41 @@ GA4 CSV in s3://…/ga4/ ──────────────────�
 | MCP server | `check_draft`, `check_file`, `check_url`, `weekly_report`, `visibility_gaps` | [`geo_gate/mcp_server.py`](geo_gate/mcp_server.py) |
 | CI/CD | Lint, tests and a Lambda bundle build on every push; the content gate blocks PRs whose drafts fail; `main` deploys to AWS after CI passes | [`.github/workflows/`](.github/workflows/) |
 | AWS | Two Lambdas, S3, EventBridge, SSM, CloudWatch alarms | [`infra/template.yaml`](infra/template.yaml) |
+
+## The rules
+
+Each finding is an **error** (blocks publishing), a **warning** or a **tip**. The score
+starts at 100 and loses 15 per error and 5 per warning; tips cost nothing. A page passes
+when it has no errors.
+
+| Area | Check | Severity | Rule |
+|---|---|---|---|
+| Search basics | `seo.title` | error | The page has a title |
+| | `seo.title_length` | warning | Title is 30-60 characters |
+| | `seo.description` | error | The page has a meta description |
+| | `seo.description_length` | warning | Description is 70-160 characters |
+| | `seo.h1` | error | Exactly one H1 (in Markdown, the front-matter title counts as the H1) |
+| | `seo.heading_order` | warning | Headings don't skip levels (H2 then H4) |
+| | `seo.slug`, `seo.slug_length` | warning | Slug is lowercase-with-hyphens and under 75 characters |
+| | `seo.canonical` | warning | HTML pages have a full https canonical URL |
+| Content | `content.length` | warning | At least 300 words |
+| | `content.placeholder` | error | No TODO, TBD, FIXME, lorem ipsum, `[link]` or similar left in |
+| Links | `links.empty` | error | Every link has a target (not empty or `#`) |
+| | `links.insecure` | warning | Links use https |
+| | `links.no_text`, `links.vague_text` | warning | Anchor text exists and says where it goes (not "click here", "read more", "learn more") |
+| | `links.no_internal` | tip | At least one link to your own site |
+| Accessibility | `a11y.image_alt` | warning | Images have alt text; decorative images (`alt=""`) and placeholders without an address are skipped |
+| Structured data | `schema.missing` | warning | The page has JSON-LD |
+| | `schema.invalid_json` | error | The JSON-LD parses |
+| | `schema.context`, `schema.type` | error | It uses schema.org and has an `@type` |
+| | `schema.article_field` | error | Article, BlogPosting, NewsArticle, TechArticle and PressRelease have `headline`, `datePublished` and `author` |
+| | `schema.headline_length` | warning | `headline` is 110 characters or fewer |
+| | `schema.article_image` | warning | Articles have an `image` |
+| | `schema.faq` | error | FAQPage has questions (`mainEntity`) |
+| AI search (GEO) | `geo.unsourced_stats` | warning | Paragraphs with statistics (%, "10x", "3 times") link to a source |
+| | `geo.answer_first` | tip | The opening paragraph is 80 words or fewer, so it can be quoted as an answer |
+| | `geo.question_headings` | tip | With 3+ sub-headings, at least one is phrased as a question |
+| Claims (Claude, optional) | `claims.*` | error / warning / tip | Statistics, superlatives, comparisons, customer results and compliance claims, rated high / medium / low risk |
 
 ## Quick start
 
