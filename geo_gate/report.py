@@ -278,103 +278,116 @@ def to_markdown(r: dict) -> str:
 
 _CSS = """
 :root{color-scheme:light dark;
---paper:#fbfaf7;--surface:#fff;--sunken:#f1efe9;--ink:#1c1b19;--muted:#68655e;--faint:#9c988f;
---line:#e6e2d9;--line-strong:#d3cec2;--accent:#4f46e5;--accent-soft:#eceafd;
---up:#15803d;--down:#c2410c;--note:#fff7e0;--note-line:#e9c46a;
---serif:"Iowan Old Style","Palatino Linotype",Charter,Georgia,ui-serif,serif;
+--bg:#f4f2ee;--card:#fff;--ring:0 0 0 1px rgba(140,140,140,.2);--hover:rgba(0,0,0,.08);
+--fg:rgba(0,0,0,.9);--muted:rgba(0,0,0,.6);--faint:rgba(0,0,0,.45);--line:#e8e8e8;
+--blue:#0a66c2;--blue-soft:#ebf4fd;--green:#01754f;--sunken:#f3f2ef;--track:#e9e5df;
+--up:#057642;--down:#cc1016;--note:#fdf2dc;--note-fg:#915907;--bar-prev:#c7d1db;
+--cover:linear-gradient(135deg,#a0b4b7,#d9e3e4 55%,#c5d3d6);
+--font:-apple-system,system-ui,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",
+"Fira Sans",Ubuntu,Oxygen,Cantarell,sans-serif;
 --mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Consolas,monospace}
 @media (prefers-color-scheme:dark){:root{
---paper:#121110;--surface:#1a1917;--sunken:#22201d;--ink:#ecebe6;--muted:#a8a49b;
---faint:#77736b;--line:#2c2a26;--line-strong:#3d3a35;--accent:#9294ff;--accent-soft:#23224a;
---up:#4ade80;--down:#fb923c;--note:#2a2414;--note-line:#a3832f}}
+--bg:#000;--card:#1b1f23;--ring:0 0 0 1px rgba(140,140,140,.3);--hover:rgba(255,255,255,.08);
+--fg:rgba(255,255,255,.9);--muted:rgba(255,255,255,.6);--faint:rgba(255,255,255,.45);
+--line:#38434f;--blue:#71b7fb;--blue-soft:#1d2b3a;--green:#7fc15e;--sunken:#2a3138;
+--track:#2a3138;--up:#7fc15e;--down:#f5987e;--note:#33270f;--note-fg:#e7a33e;
+--bar-prev:#46525e;--cover:linear-gradient(135deg,#2f4a56,#1e2b33 55%,#36505b)}}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
-background:var(--paper);-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-decoration:none}
+body{margin:0;font:14px/1.43 var(--font);color:var(--fg);background:var(--bg);
+-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-decoration:none;font-weight:600}
 a:hover{text-decoration:underline}
-.wrap{max-width:880px;margin:0 auto;padding:0 24px}
-.top{border-bottom:1px solid var(--line)}
-.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
-.brand{display:inline-flex;align-items:center;gap:10px;font-weight:650;color:var(--ink)}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;
+stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav{position:sticky;top:0;z-index:10;background:var(--card);box-shadow:var(--ring)}
+.nav-in{max-width:1128px;margin:0 auto;padding:0 16px;height:52px;display:flex;
+align-items:center;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--fg);font-size:16px;font-weight:600}
 .brand:hover{text-decoration:none}
-.logo{width:20px;height:20px;border-radius:6px;
-background:linear-gradient(135deg,var(--accent),#14b8a6)}
-nav{display:flex;gap:2px;font-size:14px}
-nav a{color:var(--muted);padding:6px 12px;border-radius:8px}
-nav a:hover{color:var(--ink);background:var(--sunken);text-decoration:none}
-nav a[aria-current=page]{color:var(--ink)}
-.mast{padding:48px 0 28px;border-bottom:3px double var(--line-strong)}
-.kicker{margin:0 0 10px;font-size:12px;font-weight:650;letter-spacing:.14em;
-text-transform:uppercase;color:var(--accent)}
-h1{font:600 clamp(34px,5vw,48px)/1.05 var(--serif);letter-spacing:-.02em;margin:0 0 12px}
-.dateline{margin:0;color:var(--muted);font-size:14px}
-.note{display:flex;gap:12px;align-items:flex-start;margin:24px 0 0;padding:12px 16px;
-background:var(--note);border-left:3px solid var(--note-line);border-radius:0 8px 8px 0;
-font-size:14px}
-.note b{flex:none;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding-top:2px}
-.lead{font:400 clamp(20px,2.6vw,25px)/1.45 var(--serif);margin:32px 0 0;max-width:36em}
+.logo{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:4px;
+background:var(--blue);color:var(--card);font:700 15px/1 var(--font);letter-spacing:-.04em}
+nav{margin-left:auto;display:flex;height:100%}
+nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+min-width:80px;padding:0 8px;color:var(--muted);font-size:12px;font-weight:400;
+border-bottom:2px solid transparent}
+nav a:hover{color:var(--fg);text-decoration:none}
+nav a[aria-current=page]{color:var(--fg);border-bottom-color:var(--fg)}
+.wrap{max-width:792px;margin:0 auto;padding:24px 16px 48px}
+.card{background:var(--card);border-radius:8px;box-shadow:var(--ring);margin-bottom:8px}
+.mast{overflow:hidden}
+.cover{height:120px;background:var(--cover)}
+.mast-body{padding:0 24px 20px}
+.mast .logo{width:96px;height:96px;border-radius:8px;margin-top:-56px;font-size:38px;
+border:4px solid var(--card)}
+h1{font-size:24px;line-height:1.25;font-weight:600;margin:12px 0 2px}
+.kicker{margin:0;font-size:16px;color:var(--fg)}
+.dateline{margin:4px 0 0;color:var(--muted);font-size:14px}
+.note{display:flex;gap:10px;align-items:flex-start;margin:16px 0 0;padding:10px 14px;
+background:var(--note);color:var(--note-fg);border-radius:8px;font-size:14px}
+.note b{flex:none}
+.note span{color:var(--fg)}
+.box{padding:20px 24px}
+.ct{font-size:20px;font-weight:600;margin:0}
+.private{display:flex;align-items:center;gap:6px;margin:2px 0 0;color:var(--muted);font-size:14px}
+.private svg.i{width:16px;height:16px}
+.lead{margin:16px 0 0;font-size:16px;line-height:1.5}
 .lead b{font-weight:600}
-.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:32px 0 0;
-border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.fig{padding:18px 20px 18px 0}
-.fig+.fig{padding-left:20px;border-left:1px solid var(--line)}
-.fig b{display:block;font:600 36px/1.1 var(--serif);font-variant-numeric:tabular-nums;
-letter-spacing:-.02em}
-.fig span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
-.fig .delta{display:inline-block;font:600 12px/1 system-ui,sans-serif;margin-top:8px;
-padding:4px 7px;border-radius:999px;background:var(--sunken);color:var(--muted)}
-.delta.up{color:var(--up)}
-.delta.down{color:var(--down)}
-section{margin-top:56px}
-h2{display:flex;align-items:baseline;gap:12px;font:600 24px/1.2 var(--serif);margin:0 0 6px;
-letter-spacing:-.01em}
-h2 .num{font:600 13px var(--mono);color:var(--accent)}
-.sub{margin:0 0 20px;color:var(--muted);font-size:14px}
-h3{font-size:12px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
-margin:32px 0 10px}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;
+margin:16px 0 0}
+.fig{padding:12px 14px;border-radius:8px;transition:background-color .15s}
+.fig:hover{background:var(--hover)}
+.fig b{display:block;font-size:24px;line-height:1.2;font-weight:600;
+font-variant-numeric:tabular-nums}
+.fig span{display:block;color:var(--muted);font-size:14px;margin-top:2px}
+.fig .delta{display:inline-block;font-size:12px;font-weight:600;margin-top:6px;color:var(--muted)}
+.fig .delta.up{color:var(--up)}
+.fig .delta.down{color:var(--down)}
+h2{display:flex;align-items:baseline;gap:10px;font-size:20px;font-weight:600;margin:0}
+h2 .num{display:none}
+.sub{margin:4px 0 16px;color:var(--muted);font-size:14px}
+h3{font-size:16px;font-weight:600;margin:24px 0 10px}
 .chart{display:block;width:100%;height:150px}
-.chart .cur{fill:var(--accent)}
-.chart .prev{fill:var(--line-strong)}
+.chart .cur{fill:var(--blue)}
+.chart .prev{fill:var(--bar-prev)}
 .chart rect:hover{opacity:.75}
 .axis{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;margin-top:6px}
-.legend{display:flex;gap:16px;color:var(--muted);font-size:12.5px;margin-top:10px}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;
+.legend{display:flex;gap:16px;color:var(--muted);font-size:12px;margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;
 vertical-align:-1px}
-.legend .cur{background:var(--accent)}
-.legend .prev{background:var(--line-strong)}
-.bars{display:grid;gap:10px}
-.bar-row{display:grid;grid-template-columns:minmax(120px,190px) 1fr 52px 48px;gap:14px;
+.legend .cur{background:var(--blue)}
+.legend .prev{background:var(--bar-prev)}
+.bars{display:grid;gap:12px}
+.bar-row{display:grid;grid-template-columns:minmax(120px,180px) 1fr 52px 44px;gap:14px;
 align-items:center;font-variant-numeric:tabular-nums}
-.bar-row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .bar-row .v{text-align:right;font-weight:600}
-.bar-row .p{text-align:right;color:var(--faint);font-size:13px}
+.bar-row .p{text-align:right;color:var(--muted);font-size:12px}
 .hbar{display:block;width:100%;height:8px}
-.hbar .track{fill:var(--sunken)}
-.hbar .fill{fill:var(--accent)}
-.us .name{font-weight:650}
-.us .name::after{content:"you";margin-left:8px;font-size:10.5px;font-weight:650;
-letter-spacing:.06em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);
-padding:2px 6px;border-radius:999px}
+.hbar .track{fill:var(--track)}
+.hbar .fill{fill:var(--green)}
+.us .name::after{content:"You";margin-left:8px;font-size:12px;font-weight:600;color:var(--blue);
+background:var(--blue-soft);padding:1px 8px;border-radius:12px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:10px 0;border-bottom:1px solid var(--line)}
-th{color:var(--muted);font-weight:600;font-size:12.5px}
+tr:last-child td{border-bottom:0}
+th{color:var(--muted);font-weight:600;font-size:12px}
 td.n,th.n{text-align:right;padding-left:16px}
 td code{font:13px var(--mono)}
 .up{color:var(--up)}
 .down{color:var(--down)}
 ul.gaps{list-style:none;padding:0;margin:0}
 .gaps li{padding:10px 0;border-bottom:1px solid var(--line)}
-.gaps small{display:block;color:var(--muted);font-size:13px}
-.empty{padding:22px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--muted)}
-.empty b{display:block;color:var(--ink);margin-bottom:2px}
-.foot{margin-top:20px;color:var(--faint);font-size:13px}
-footer{margin:64px 0 40px;padding-top:18px;border-top:1px solid var(--line);color:var(--faint);
-font-size:13px}
+.gaps li:last-child{border-bottom:0}
+.gaps small{display:block;color:var(--muted);font-size:12px}
+.empty{padding:16px;border-radius:8px;background:var(--sunken);color:var(--muted)}
+.empty b{display:block;color:var(--fg);margin-bottom:2px}
+.foot{margin-top:16px;color:var(--faint);font-size:12px}
+footer{margin:24px 0 0;text-align:center;color:var(--muted);font-size:12px}
 @media (max-width:640px){
-.wrap{padding:0 16px}.mast{padding-top:32px}
-.fig+.fig{padding-left:0;border-left:0}.fig{border-bottom:1px solid var(--line)}
-.figures{border-bottom:0}
-.bar-row{grid-template-columns:110px 1fr 44px}.bar-row .p{display:none}}
+.wrap{padding:12px 8px 32px}.box{padding:16px}.mast-body{padding:0 16px 16px}
+.cover{height:80px}.mast .logo{width:72px;height:72px;font-size:28px;margin-top:-40px}
+nav a{min-width:56px;font-size:0}.brand .name{display:none}
+.bar-row{grid-template-columns:100px 1fr 44px}.bar-row .p{display:none}}
 """
 
 REPORT_CSP = (
@@ -382,6 +395,17 @@ REPORT_CSP = (
     f"style-src {_sha256(_CSS)}; "
     "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
+
+_ICONS = {
+    "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    "chart": '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
+    "eye": '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>'
+           '<circle cx="12" cy="12" r="3"/>',
+}
+
+
+def _icon(name: str) -> str:
+    return f"<svg class='i' viewBox='0 0 24 24' aria-hidden='true'>{_ICONS[name]}</svg>"
 
 
 def _day(iso: str, year: bool = False) -> str:
@@ -462,15 +486,18 @@ def to_html(r: dict) -> str:
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>GEO weekly report {e(r['generated'])}</title><style>{_CSS}</style></head><body>"
-        "<header class='top'><div class='wrap'>"
+        "<header class='nav'><div class='nav-in'>"
         + (f"<a class='brand' href='{e(home)}'>" if home else "<span class='brand'>")
-        + "<span class='logo' aria-hidden='true'></span>geo-gate"
+        + "<span class='logo' aria-hidden='true'>gg</span><span class='name'>geo-gate</span>"
         + ("</a>" if home else "</span>")
-        + (f"<nav><a href='{e(home)}'>Try the checker</a><a href='{e(home)}report' "
-           "aria-current='page'>Weekly report</a></nav>" if home else "")
-        + "</div></header><main class='wrap'><div class='mast'>"
-        f"<p class='kicker'>Weekly briefing &middot; Week {generated.isocalendar().week}</p>"
+        + (f"<nav><a href='{e(home)}'>{_icon('check')}Try the checker</a>"
+           f"<a href='{e(home)}report' aria-current='page'>{_icon('chart')}Weekly report</a>"
+           "</nav>" if home else "")
+        + "</div></header><main class='wrap'>"
+        "<div class='card mast'><div class='cover'></div><div class='mast-body'>"
+        "<span class='logo' aria-hidden='true'>gg</span>"
         "<h1>GEO weekly report</h1>"
+        f"<p class='kicker'>Weekly briefing &middot; Week {generated.isocalendar().week}</p>"
         f"<p class='dateline'>Generated {e(_day(r['generated'], year=True))}"
         + (f" &middot; Traffic for {e(_day(t['start']))} to {e(_day(t['end'], year=True))}"
            if t else "")
@@ -478,7 +505,7 @@ def to_html(r: dict) -> str:
     ]
     if r.get("notice"):
         parts.append(f"<p class='note' role='note'><b>Note:</b><span>{e(r['notice'])}</span></p>")
-    parts.append(f"</div><p class='lead'>{_lead(v, t)}</p>")
+    parts.append("</div></div>")
 
     figures = []
     if v:
@@ -498,12 +525,17 @@ def to_html(r: dict) -> str:
                             "of AI visits were engaged", ""))
         if c["ai_key_events"]:
             figures.append((str(c["ai_key_events"]), "key events from AI visits", ""))
+    parts.append("<div class='card box'><h2 class='ct'>Analytics</h2>"
+                 f"<p class='private'>{_icon('eye')}This week, compared with the week before</p>"
+                 f"<p class='lead'>{_lead(v, t)}</p>")
     if figures:
         parts.append("<div class='figures'>" + "".join(
             f"<div class='fig'><b>{b}</b><span>{s}</span>{d}</div>" for b, s, d in figures)
             + "</div>")
+    parts.append("</div>")
 
-    parts.append("<section><h2><span class='num'>01</span>AI search visibility</h2>")
+    parts.append("<section class='card box'><h2><span class='num'>01</span>AI search visibility"
+                 "</h2>")
     if v:
         parts.append(f"<p class='sub'>How often AI search names each company across "
                      f"{v['answered']} buyer questions.</p>")
@@ -516,8 +548,8 @@ def to_html(r: dict) -> str:
             f"<span class='v'>{s['rate']}%</span>"
             f"<span class='p {_cls(s['change'])}'>{e(_signed(s['change'], ''))}</span></div>"
             for s in v["share"]) + "</div>")
-        parts.append("<table><tr><th>Company</th><th class='n'>Named first</th>"
-                     "<th class='n'>Cited</th></tr>" + "".join(
+        parts.append("<h3>Named first and cited</h3><table><tr><th>Company</th>"
+                     "<th class='n'>Named first</th><th class='n'>Cited</th></tr>" + "".join(
                          f"<tr><td>{e(s['entity'])}</td><td class='n'>{s['first']}</td>"
                          f"<td class='n'>{s['cited']}</td></tr>" for s in v["share"])
                      + "</table>")
@@ -541,12 +573,14 @@ def to_html(r: dict) -> str:
                      f"{e(run['model'] or '')}: {run['prompts']} prompts, {run['errors']} errors,"
                      f" {run['searches']} searches, about ${v['cost_usd']}.</p>")
     else:
-        parts.append("<div class='empty'><b>No tracker runs yet</b>Each week the tracker asks AI "
+        parts.append("<p class='sub'>How often AI search names each company.</p>"
+                     "<div class='empty'><b>No tracker runs yet</b>Each week the tracker asks AI "
                      "search the same buyer questions and records which companies it names. "
                      "It needs a model, which this deployment does not have configured.</div>")
     parts.append("</section>")
 
-    parts.append("<section><h2><span class='num'>02</span>Traffic from AI assistants</h2>")
+    parts.append("<section class='card box'><h2><span class='num'>02</span>Traffic from AI "
+                 "assistants</h2>")
     if t:
         c = t["current"]
         parts.append(f"<p class='sub'>Visits that GA4 attributes to ChatGPT, Perplexity, Gemini, "
@@ -573,6 +607,6 @@ def to_html(r: dict) -> str:
     else:
         parts.append("<div class='empty'><b>No GA4 data loaded.</b>Drop a GA4 export into the "
                      "data bucket's ga4/ folder, or run <code>geo-gate import-ga4</code>.</div>")
-    parts.append("</section><footer>Made with geo-gate. Visibility data comes from AI web search "
-                 "answers; traffic data from Google Analytics 4.</footer></main></body></html>")
+    parts.append("</section><footer>Made with geo-gate &middot; Visibility from AI web search "
+                 "answers &middot; Traffic from Google Analytics 4</footer></main></body></html>")
     return "".join(parts)

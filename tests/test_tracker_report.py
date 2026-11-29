@@ -136,7 +136,7 @@ def test_notice_and_navigation():
     data["home"] = "./"
     page = to_html(data)
     assert "Sample &lt;data&gt; only" in page  # escaped
-    assert "<a href='./'>Try the checker</a>" in page
+    assert "<a href='./'>" in page and "Try the checker</a>" in page
     assert "> **Note:** Sample <data> only" in to_markdown(data)
 
 
