@@ -118,7 +118,7 @@ Invoke-RestMethod -Method Post "$url/track" -Headers @{Authorization = "Bearer $
 
 | Route | Auth | Does |
 |---|---|---|
-| `GET /` | public | "Try it" page: paste a draft or enter a URL and see the score and fixes |
+| `GET /` | public | "Try it" page: paste a draft or enter a URL and see the score and fixes. `/?url=https://…` runs a check on load, so a result can be shared as a link |
 | `POST /api/try` | public | The same check as JSON; rule checks only (never calls a model), bodies up to 200 KB |
 | `GET /report` | public | Latest HTML report |
 | `GET /report.json` | public | Same data as JSON |
