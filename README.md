@@ -19,21 +19,20 @@ client such as Claude Code or Claude Desktop, and from a small API on AWS that r
 report every week.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph gate["Before publishing: Try-it page, CLI, GitHub PR check, MCP"]
         direction LR
-        A["Draft or URL<br/><small>post, release, page</small>"] --> B["Rule checks<br/><small>SEO, schema, GEO</small>"]
-        B --> C["Claim review<br/><small>Claude, optional</small>"]
-        C --> D["Score and fixes<br/><small>ready or not</small>"]
+        A["Draft or URL<br/>post, release, page"] --> B["Rule checks<br/>SEO, schema, GEO"]
+        B --> C["Claim review<br/>Claude, optional"]
+        C --> D["Score and fixes<br/>ready or not"]
     end
     subgraph weekly["Every week: AWS Lambda on a schedule"]
         direction LR
-        E["Weekly run<br/><small>EventBridge</small>"] --> F["Ask AI search<br/><small>buyer questions</small>"]
-        F --> G["Store results<br/><small>SQLite on S3</small>"]
-        H["GA4 export<br/><small>AI-referred traffic</small>"] --> G
-        G --> I["Weekly report<br/><small>share of voice</small>"]
+        E["Weekly run<br/>EventBridge"] --> F["Ask AI search<br/>buyer questions"]
+        F --> G["Store results<br/>SQLite on S3"]
+        H["GA4 export<br/>AI-referred traffic"] --> G
+        G --> I["Weekly report<br/>share of voice"]
     end
-    gate ~~~ weekly
 
     classDef check fill:#EEEDFE,stroke:#534AB7,color:#3C3489
     classDef track fill:#E1F5EE,stroke:#0F6E56,color:#085041
