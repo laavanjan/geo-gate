@@ -118,6 +118,14 @@ def api_handler(event: dict, context: Any) -> dict:
         if method == "POST" and path == "/api/try":
             return _check(event, public=True)
         if method == "GET" and path == "/report":
+            # Render from the stored data, so a redesign shows up on the next deploy
+            # instead of after the next weekly run.
+            data = _get_object(REPORT_PREFIX + "latest.json")
+            if data:
+                from .report import REPORT_CSP, to_html
+
+                page = to_html(json.loads(data[0]))
+                return _response(200, page, "text/html; charset=utf-8", csp=REPORT_CSP)
             found = _get_object(REPORT_PREFIX + "latest.html")
             if not found:
                 return _response(404, "<p>No report yet. The first weekly run creates it.</p>",

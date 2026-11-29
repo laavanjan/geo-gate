@@ -70,3 +70,56 @@ def test_score_floor():
     report = run_checks(parse(""))
     assert 0 <= report.score <= 100
     assert not report.passed
+
+
+def _lines(report):
+    return {f.check: f.line for f in report.findings}
+
+
+def test_findings_point_at_their_line_in_markdown():
+    source = "\n".join([
+        "---",                                      # 1
+        'title: "AI"',                              # 2
+        "slug: Bad_Slug",                           # 3
+        "---",                                      # 4
+        "",                                         # 5
+        "# A second H1",                            # 6
+        "",                                         # 7
+        "Sales grew 40% last year.",                # 8
+        "",                                         # 9
+        "#### Deep heading",                        # 10
+        "",                                         # 11
+        "See [here](http://example.com) or [x](#).",  # 12
+        "",                                         # 13
+        "TODO: finish this.",                       # 14
+        "",                                         # 15
+        "![](img/a.png)",                           # 16
+    ])
+    lines = _lines(run_checks(parse(source)))
+    assert lines["seo.title_length"] == 2
+    assert lines["seo.slug"] == 3
+    assert lines["seo.h1"] == 6
+    assert lines["geo.unsourced_stats"] == 8
+    assert lines["seo.heading_order"] == 10
+    assert lines["links.insecure"] == lines["links.vague_text"] == lines["links.empty"] == 12
+    assert lines["content.placeholder"] == 14
+    assert lines["a11y.image_alt"] == 16
+    assert lines["content.length"] is None  # page-wide findings have no line
+
+
+def test_findings_point_at_their_line_in_html():
+    source = "\n".join([
+        "<!doctype html><html><head>",
+        "<title>Short</title>",
+        '<script type="application/ld+json">{"@type": "BlogPosting"}</script>',
+        "</head><body>",
+        "<h1>One</h1>",
+        "<h1>Two</h1>",
+        '<p><a href="#">read more</a></p>',
+        "</body></html>",
+    ])
+    lines = _lines(run_checks(parse(source)))
+    assert lines["seo.title_length"] == 2
+    assert lines["schema.article_field"] == 3
+    assert lines["seo.h1"] == 6
+    assert lines["links.empty"] == 7

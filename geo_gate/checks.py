@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from urllib.parse import urlparse
 
-from .content import Document
+from .content import _FRONT_MATTER, Document
 
 ERROR, WARN, INFO = "error", "warn", "info"
 _PENALTY = {ERROR: 15, WARN: 5, INFO: 0}
@@ -31,6 +31,7 @@ class Finding:
     severity: str
     message: str
     fix: str = ""
+    line: int | None = None  # 1-based line in the source the finding points at, if known
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -79,6 +80,64 @@ def check(fn: CheckFn) -> CheckFn:
     return fn
 
 
+# --------------------------------------------------------------------------- Locating lines
+
+_FLAGS = re.IGNORECASE | re.MULTILINE
+# What may sit between two words of plain text in the source: spaces, punctuation,
+# Markdown emphasis, a link target "](...)" or an HTML tag.
+_GAP = r"(?:\]\([^)\s]*\)|<[^>]*>|[\W_])+"
+
+
+def _line_at(doc: Document, index: int) -> int:
+    return doc.source.count("\n", 0, index) + 1
+
+
+def _search(doc: Document, pattern: str, start: int = 0, end: int | None = None):
+    if not doc.source:
+        return None
+    return re.compile(pattern, _FLAGS).search(doc.source, start,
+                                               len(doc.source) if end is None else end)
+
+
+def _line(doc: Document, pattern: str, start: int = 0, end: int | None = None) -> int | None:
+    match = _search(doc, pattern, start, end)
+    return _line_at(doc, match.start()) if match else None
+
+
+def _body_start(doc: Document) -> int:
+    if doc.source_format != "markdown":
+        return 0
+    match = _FRONT_MATTER.match(doc.source)
+    return match.end() if match else 0
+
+
+def _front_matter_line(doc: Document, *keys: str) -> int | None:
+    end = _body_start(doc)
+    if not end:
+        return None
+    return _line(doc, rf"^(?:{'|'.join(map(re.escape, keys))})\s*:", 0, end)
+
+
+def _text_pattern(text: str, words: int) -> str | None:
+    found = re.findall(r"[^\W_]+", text)[:words]
+    return _GAP.join(re.escape(w) for w in found) if found else None
+
+
+def _text_match(doc: Document, text: str, start: int = 0):
+    for words in (6, 3):
+        pattern = _text_pattern(text, words)
+        match = _search(doc, pattern, start) if pattern else None
+        if match:
+            return match
+    return None
+
+
+def line_of_text(doc: Document, text: str) -> int | None:
+    """The line where a passage of plain text (markup already stripped) starts."""
+    match = _text_match(doc, text, _body_start(doc))
+    return _line_at(doc, match.start()) if match else None
+
+
 # --------------------------------------------------------------------------- SEO basics
 
 
@@ -89,9 +148,12 @@ def title_check(doc: Document) -> list[Finding]:
                         "Add `title:` to the front matter or a <title> tag.")]
     n = len(doc.title)
     if n < 30 or n > 60:
+        line = (_front_matter_line(doc, "title") or _line(doc, r"<title\b")
+                or _line(doc, r"^#[ \t]", _body_start(doc)))
         return [Finding("seo.title_length", WARN,
                         f"Title is {n} characters; search results show about 30-60.",
-                        "Rewrite the title to 30-60 characters with the main topic first.")]
+                        "Rewrite the title to 30-60 characters with the main topic first.",
+                        line)]
     return []
 
 
@@ -103,9 +165,11 @@ def description_check(doc: Document) -> list[Finding]:
                         "question.")]
     n = len(doc.description)
     if n < 70 or n > 160:
+        line = (_front_matter_line(doc, "description", "meta_description")
+                or _line(doc, r"<meta\b[^>]*\bdescription\b"))
         return [Finding("seo.description_length", WARN,
                         f"Meta description is {n} characters; aim for 70-160.",
-                        "Shorten or expand the description to 70-160 characters.")]
+                        "Shorten or expand the description to 70-160 characters.", line)]
     return []
 
 
@@ -115,10 +179,15 @@ def h1_check(doc: Document) -> list[Finding]:
         return [Finding("seo.h1", ERROR, "The page has no H1 heading.",
                         "Give the page exactly one H1 (in Markdown, the front-matter title).")]
     if doc.h1_count > 1:
+        fm_title = doc.source_format == "markdown" and doc.front_matter.get("title")
         fix = ("Remove the `# ` heading from the body; the front-matter title is already the H1."
-               if doc.source_format == "markdown" and doc.front_matter.get("title")
-               else "Keep one H1 and turn the others into H2s.")
-        return [Finding("seo.h1", ERROR, f"The page has {doc.h1_count} H1 headings.", fix)]
+               if fm_title else "Keep one H1 and turn the others into H2s.")
+        # Point at the extra H1: the first body H1 next to a front-matter title, else the 2nd.
+        pattern = r"^#[ \t]" if doc.source_format == "markdown" else r"<h1\b"
+        first = _search(doc, pattern, _body_start(doc))
+        extra = first if fm_title or not first else _search(doc, pattern, first.end())
+        line = _line_at(doc, extra.start()) if extra else None
+        return [Finding("seo.h1", ERROR, f"The page has {doc.h1_count} H1 headings.", fix, line)]
     return []
 
 
@@ -128,10 +197,14 @@ def heading_order_check(doc: Document) -> list[Finding]:
     previous = 1
     for level, text in doc.headings:
         if level > previous + 1:
+            prefix = (rf"^#{{{level}}}[ \t]+" if doc.source_format == "markdown"
+                      else rf"<h{level}\b[^>]*>(?:\s|<[^>]*>)*")
+            words = _text_pattern(text, 6)
             findings.append(Finding(
                 "seo.heading_order", WARN,
                 f"Heading '{text}' jumps from H{previous} to H{level}.",
                 f"Make it an H{previous + 1} so the outline has no gaps.",
+                _line(doc, prefix + (words or ""), _body_start(doc)),
             ))
         previous = level
     return findings
@@ -149,11 +222,27 @@ def length_check(doc: Document) -> list[Finding]:
 @check
 def placeholder_check(doc: Document) -> list[Finding]:
     hits = sorted({m.group(0) for m in PLACEHOLDERS.finditer(doc.text)}, key=str.lower)
-    if hits:
-        return [Finding("content.placeholder", ERROR,
-                        f"Draft placeholders left in the text: {', '.join(hits)}.",
-                        "Replace or remove every placeholder before publishing.")]
-    return []
+    if not hits:
+        return []
+    body = _body_start(doc)
+    lines = {
+        hit: sorted({_line_at(doc, m.start()) for m in re.compile(
+            rf"(?<!\w){re.escape(hit)}(?!\w)", re.IGNORECASE).finditer(doc.source, body)})
+        for hit in hits
+    }
+
+    def where(hit: str) -> str:
+        found = lines[hit]
+        if not found:
+            return hit
+        label = "line" if len(found) == 1 else "lines"
+        return f"{hit} ({label} {', '.join(map(str, found[:8]))})"
+
+    known = [n for found in lines.values() for n in found]
+    return [Finding("content.placeholder", ERROR,
+                    f"Draft placeholders left in the text: {', '.join(map(where, hits))}.",
+                    "Replace or remove every placeholder before publishing.",
+                    min(known) if known else None)]
 
 
 @check
@@ -163,10 +252,11 @@ def url_check(doc: Document) -> list[Finding]:
     if slug and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
         findings.append(Finding("seo.slug", WARN, f"Slug '{slug}' is not lowercase-with-hyphens.",
                                 "Use lowercase words joined by hyphens, e.g. "
-                                "'what-is-sovereign-ai'."))
+                                "'what-is-sovereign-ai'.", _front_matter_line(doc, "slug")))
     if slug and len(slug) > 75:
         findings.append(Finding("seo.slug_length", WARN, f"Slug is {len(slug)} characters.",
-                                "Keep slugs under 75 characters."))
+                                "Keep slugs under 75 characters.",
+                                _front_matter_line(doc, "slug")))
     if doc.source_format == "html":
         if not doc.canonical:
             findings.append(Finding("seo.canonical", WARN, "No canonical URL.",
@@ -175,7 +265,8 @@ def url_check(doc: Document) -> list[Finding]:
         elif not urlparse(doc.canonical).scheme:
             findings.append(Finding("seo.canonical", WARN,
                                     f"Canonical URL '{doc.canonical}' is relative.",
-                                    "Use the full https:// URL."))
+                                    "Use the full https:// URL.",
+                                    _line(doc, r"<link\b[^>]*\bcanonical\b")))
     return findings
 
 
@@ -185,23 +276,30 @@ def url_check(doc: Document) -> list[Finding]:
 @check
 def link_check(doc: Document) -> list[Finding]:
     findings = []
+    cursor = _body_start(doc)  # links come in source order; repeated hrefs map to later copies
     for link in doc.links:
         href = link.href.strip()
         label = link.text or href
+        target = (rf"\]\(\s*<?{re.escape(link.href)}" if doc.source_format == "markdown"
+                  else rf"<a\b[^>]*\bhref\s*=\s*[\"']?{re.escape(link.href)}")
+        match = _search(doc, target, cursor)
+        line = None
+        if match:
+            line, cursor = _line_at(doc, match.start()), match.end()
         if not href or href == "#":
             findings.append(Finding("links.empty", ERROR, f"Link '{label}' has no target.",
-                                    "Point it at a real URL or remove it."))
+                                    "Point it at a real URL or remove it.", line))
             continue
         if href.lower().startswith("http://"):
             findings.append(Finding("links.insecure", WARN, f"Link uses http: {href}",
-                                    "Use the https:// version of the URL."))
+                                    "Use the https:// version of the URL.", line))
         if not link.text:
             findings.append(Finding("links.no_text", WARN, f"Link to {href} has no anchor text.",
-                                    "Add descriptive anchor text."))
+                                    "Add descriptive anchor text.", line))
         elif link.text.lower().strip(" .") in VAGUE_ANCHORS:
             findings.append(Finding("links.vague_text", WARN,
                                     f"Anchor text '{link.text}' says nothing about {href}.",
-                                    "Describe the destination, e.g. 'H2O.ai case study'."))
+                                    "Describe the destination, e.g. 'H2O.ai case study'.", line))
     internal = [ln for ln in doc.links if _is_internal(ln.href)]
     if doc.links and not internal:
         findings.append(Finding("links.no_internal", INFO, "No internal links.",
@@ -220,7 +318,8 @@ def image_alt_check(doc: Document) -> list[Finding]:
     if missing:
         return [Finding("a11y.image_alt", WARN,
                         f"{len(missing)} image(s) have no alt text: {', '.join(missing[:5])}",
-                        "Describe each image in its alt text.")]
+                        "Describe each image in its alt text.",
+                        _line(doc, re.escape(missing[0]), _body_start(doc)))]
     return []
 
 
@@ -233,17 +332,35 @@ def jsonld_check(doc: Document) -> list[Finding]:
         return [Finding("schema.missing", WARN, "No JSON-LD structured data.",
                         "Add a schema.org Article/BlogPosting block (front matter `schema:`).")]
     findings: list[Finding] = []
+    lines = _schema_lines(doc)
     for i, raw in enumerate(doc.jsonld_raw, 1):
+        line = lines[i - 1] if i <= len(lines) else None
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
             findings.append(Finding("schema.invalid_json", ERROR,
-                                    f"JSON-LD block {i} is not valid JSON ({exc.msg}, "
-                                    f"line {exc.lineno}).", "Fix the JSON syntax."))
+                                    f"JSON-LD block {i} is not valid JSON ({exc.msg}).",
+                                    "Fix the JSON syntax.",
+                                    line + exc.lineno - 1 if line else None))
             continue
         for node in _nodes(data):
-            findings.extend(_check_node(node, i))
+            for finding in _check_node(node, i):
+                finding.line = line
+                findings.append(finding)
     return findings
+
+
+def _schema_lines(doc: Document) -> list[int]:
+    """Start line of each JSON-LD block, in the order the parser collected them."""
+    lines = []
+    fm = _front_matter_line(doc, "schema", "jsonld")
+    if fm and (doc.front_matter.get("schema") or doc.front_matter.get("jsonld")):
+        lines.append(fm)
+    start = _body_start(doc)
+    while match := _search(doc, r"<script[^>]*application/ld\+json", start):
+        lines.append(_line_at(doc, match.start()))
+        start = match.end()
+    return lines
 
 
 def _nodes(data: object) -> list[dict]:
@@ -304,7 +421,8 @@ def answer_first_check(doc: Document) -> list[Finding]:
         return [Finding("geo.answer_first", INFO,
                         f"Opening paragraph is {words} words.",
                         "Open with a 40-80 word summary that answers the main question "
-                        "directly; AI search tends to quote passages like that.")]
+                        "directly; AI search tends to quote passages like that.",
+                        line_of_text(doc, first))]
     return []
 
 
@@ -327,11 +445,17 @@ def entity_check(doc: Document) -> list[Finding]:
     ]
     if unsourced:
         sample = unsourced[0][:90] + ("..." if len(unsourced[0]) > 90 else "")
+        # Point at the first statistic itself, inside the first unsourced paragraph.
+        para = _text_match(doc, unsourced[0], _body_start(doc))
+        number = para and _search(doc, stat.pattern, para.start(),
+                                  para.start() + 2 * len(unsourced[0]) + 200)
+        hit = number or para
         return [Finding("geo.unsourced_stats", WARN,
                         f"{len(unsourced)} paragraph(s) state statistics with no source link, "
                         f"e.g. \"{sample}\"",
                         "Link each statistic to its source (study, report, customer story) "
-                        "in the same paragraph.")]
+                        "in the same paragraph.",
+                        _line_at(doc, hit.start()) if hit else None)]
     return []
 
 

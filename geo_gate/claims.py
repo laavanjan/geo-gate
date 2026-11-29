@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .checks import ERROR, INFO, WARN, Finding
+from .checks import ERROR, INFO, WARN, Finding, line_of_text
 from .content import Document
 from .llm import LLM
 
@@ -79,5 +79,6 @@ def review_claims(doc: Document, llm: LLM | None = None) -> tuple[list[Finding],
             severity=_SEVERITY.get(claim["risk"], WARN),
             message=f"\"{quote}\" - {claim['issue']}",
             fix=claim["suggestion"],
+            line=line_of_text(doc, quote),
         ))
     return findings, result.get("summary", "")

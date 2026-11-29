@@ -20,7 +20,8 @@ def _print_report(name: str, result: dict) -> None:
           f"({result['errors']} errors, {result['warnings']} warnings, "
           f"{result['word_count']} words)")
     for f in result["findings"]:
-        print(f"  {_ICON[f['severity']]} {f['check']:<24} {f['message']}")
+        where = f"line {f['line']}: " if f.get("line") else ""
+        print(f"  {_ICON[f['severity']]} {f['check']:<24} {where}{f['message']}")
         if f.get("fix"):
             print(f"        fix: {f['fix']}")
     review = result.get("claim_review")
@@ -33,7 +34,8 @@ def _print_report(name: str, result: dict) -> None:
         level = {"error": "error", "warn": "warning", "info": "notice"}
         for f in result["findings"]:
             msg = f"{f['message']} Fix: {f.get('fix', '')}".replace("\n", " ")
-            print(f"::{level[f['severity']]} file={name},title={f['check']}::{msg}")
+            line = f",line={f['line']}" if f.get("line") else ""
+            print(f"::{level[f['severity']]} file={name}{line},title={f['check']}::{msg}")
 
 
 def cmd_check(args: argparse.Namespace) -> int:

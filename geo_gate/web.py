@@ -38,7 +38,7 @@ STYLE = """
 --accent:#4f46e5;--accent-soft:#eef0ff;
 --error:#dc2626;--error-soft:#fef2f2;--warn:#b45309;--warn-soft:#fffbeb;
 --info:#52525b;--info-soft:#f4f4f5;--ok:#15803d;--ok-soft:#effcf3;
---glow:rgba(79,70,229,.09);
+--glow:rgba(79,70,229,.09);--select:rgba(79,70,229,.22);
 --shadow:0 1px 2px rgba(24,24,27,.04),0 12px 32px -16px rgba(24,24,27,.14);
 --r:16px;--ease:cubic-bezier(.2,.7,.2,1);
 --mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Consolas,monospace}
@@ -48,7 +48,7 @@ STYLE = """
 --accent:#9294ff;--accent-soft:#1e1e3d;
 --error:#f87171;--error-soft:#2a1516;--warn:#fbbf24;--warn-soft:#2a2110;
 --info:#a1a1aa;--info-soft:#1c1c21;--ok:#4ade80;--ok-soft:#0f2618;
---glow:rgba(146,148,255,.11);--shadow:0 1px 2px rgba(0,0,0,.5)}}
+--glow:rgba(146,148,255,.11);--select:rgba(146,148,255,.32);--shadow:0 1px 2px rgba(0,0,0,.5)}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
@@ -220,6 +220,14 @@ color:var(--sev)}
 .finding.info .sev{color:var(--muted)}
 .f-id{font:11.5px var(--mono);color:var(--faint);margin-left:auto;overflow:hidden;
 text-overflow:ellipsis;white-space:nowrap}
+.f-line{font:11.5px/18px var(--mono);color:var(--muted);background:var(--sunken);
+border:1px solid var(--line);border-radius:6px;padding:0 6px;white-space:nowrap}
+button.f-line{appearance:none;cursor:pointer;transition:color .15s,border-color .15s}
+button.f-line:hover{color:var(--accent);border-color:var(--accent)}
+.finding.jump{cursor:pointer}
+.finding.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+textarea::selection{background:var(--select)}
+.caret{font:12px var(--mono);color:var(--faint);white-space:nowrap}
 .msg{margin:0;font-weight:500;word-break:break-word}
 .fix{margin:4px 0 0;color:var(--muted);font-size:13.5px;word-break:break-word}
 .all-clear{padding:36px 12px;text-align:center;color:var(--muted)}
@@ -253,7 +261,7 @@ padding-top:20px;border-top:1px solid var(--line);color:var(--faint);font-size:1
 @media (max-width:560px){
 .wrap{padding:0 16px}.hero{padding:32px 0 28px;text-align:left}
 h1,.lede{margin-left:0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-.top nav a{padding:6px 8px}.kbd-hint{display:none}.output{padding:18px}
+.top nav a{padding:6px 8px}.kbd-hint,.caret{display:none}.output{padding:18px}
 .toolbar.foot .spacer{display:none}.toolbar.foot .primary{flex:1 1 100%;justify-content:center}
 .score-num{font-size:50px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{
@@ -447,7 +455,60 @@ function update(result, fresh) {
   renderList(fresh);
 }
 
+// A hidden copy of the editor, used to measure how far down a line sits once text wraps.
+let mirror = null;
+function lineTop(ta, offset) {
+  if (!mirror) {
+    mirror = document.createElement("textarea");
+    mirror.setAttribute("aria-hidden", "true");
+    mirror.tabIndex = -1;
+    document.body.append(mirror);
+  }
+  const cs = getComputedStyle(ta);
+  for (const prop of ["font", "padding", "letterSpacing", "tabSize", "boxSizing",
+                      "border", "whiteSpace", "wordBreak", "overflowWrap"]) {
+    mirror.style[prop] = cs[prop];
+  }
+  Object.assign(mirror.style, {position: "absolute", left: "-9999px", top: "0",
+    visibility: "hidden", height: "0", overflow: "hidden", width: ta.clientWidth + "px"});
+  mirror.value = ta.value.slice(0, offset) + "x";
+  return mirror.scrollHeight - parseFloat(cs.paddingBottom) - parseFloat(cs.lineHeight);
+}
+
+function goToLine(n, row) {
+  const ta = $("draft");
+  const lines = ta.value.split("\n");
+  if (n < 1 || n > lines.length) return;
+  let start = 0;
+  for (let i = 0; i < n - 1; i++) start += lines[i].length + 1;
+  const end = start + lines[n - 1].length;
+  ta.focus({preventScroll: true});
+  ta.setSelectionRange(start, end);
+  ta.scrollTop = Math.max(0, lineTop(ta, start) - ta.clientHeight / 3);
+  const box = ta.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > innerHeight) {
+    ta.scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block: "center"});
+  }
+  for (const node of document.querySelectorAll(".finding.active")) {
+    node.classList.remove("active");
+  }
+  if (row) row.classList.add("active");
+  showCaret();
+}
+
+function showCaret() {
+  const ta = $("draft");
+  const before = ta.value.slice(0, ta.selectionStart);
+  const line = before.split("\n").length;
+  const col = ta.selectionStart - before.lastIndexOf("\n");
+  $("caret").textContent = `Ln ${line}, Col ${col}`;
+}
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement === $("draft")) showCaret();
+});
+
 function renderList(animate) {
+  const canJump = last.source === "inline" && mode === "draft";
   const shown = last.findings
     .filter((f) => filter === "all" || f.severity === filter)
     .sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
@@ -478,7 +539,23 @@ function renderList(animate) {
       for (const f of items) {
         const row = el("article", "finding " + f.severity);
         const top = el("div", "f-top");
-        top.append(el("span", "sev", SEV_LABEL[f.severity]), el("code", "f-id", f.check));
+        top.append(el("span", "sev", SEV_LABEL[f.severity]));
+        if (f.line) {
+          if (canJump) {
+            const tag = el("button", "f-line", `Line ${f.line}`);
+            tag.type = "button";
+            tag.title = "Show this line in the draft";
+            tag.addEventListener("click", (e) => { e.stopPropagation(); goToLine(f.line, row); });
+            top.append(tag);
+            row.classList.add("jump");
+            row.addEventListener("click", () => {
+              if (!getSelection().toString()) goToLine(f.line, row);
+            });
+          } else {
+            top.append(el("span", "f-line", `HTML line ${f.line}`));
+          }
+        }
+        top.append(el("code", "f-id", f.check));
         row.append(top, el("p", "msg", f.message));
         if (f.fix) row.append(el("p", "fix", f.fix));
         group.append(row);
@@ -497,7 +574,9 @@ function asMarkdown(r) {
   const lines = [`## geo-gate check: ${r.score}/100, ${r.passed ? "ready" : "not ready"}`, ""];
   if (r.title) lines.push(`Page: "${r.title}" (${r.word_count} words)`, "");
   for (const f of [...r.findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity])) {
-    lines.push(`- **${SEV_LABEL[f.severity]}** ${f.message}` + (f.fix ? ` Fix: ${f.fix}` : ""));
+    const where = f.line ? ` (line ${f.line})` : "";
+    lines.push(`- **${SEV_LABEL[f.severity]}**${where} ${f.message}` +
+      (f.fix ? ` Fix: ${f.fix}` : ""));
   }
   return lines.join("\n");
 }
@@ -657,6 +736,7 @@ and a plain fix for every issue. Free, no sign-up, and nothing you paste is stor
 <select id="format" aria-label="Format"><option value="markdown">Markdown</option>
 <option value="html">HTML</option></select>
 <label class="switch"><input type="checkbox" id="live" checked> Check as I type</label>
+<span class="caret" id="caret" aria-live="off">Ln 1, Col 1</span>
 </div>
 <span class="spacer"></span>
 <span class="hint kbd-hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span>

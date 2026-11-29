@@ -125,3 +125,18 @@ def test_concurrent_change_is_not_overwritten(lam, monkeypatch):
     monkeypatch.setattr(s3, "get_object", get_then_someone_else_writes)
     with pytest.raises(RuntimeError, match="changed during this run"):
         lam.tracker_handler({}, None)
+
+
+def test_report_page_renders_from_stored_data(lam, monkeypatch):
+    s3 = MemoryS3({"ga4/week1.csv": GA4_CSV.encode()})
+    monkeypatch.setattr(lam, "_s3", s3)
+    lam.tracker_handler({}, None)
+    s3.objects["reports/latest.html"] = b"stale page"  # the stored HTML is no longer used
+
+    resp = lam.api_handler({"rawPath": "/report", "requestContext": {"http": {"method": "GET"}},
+                            "headers": {}, "body": None}, None)
+
+    assert resp["statusCode"] == 200
+    assert "GEO weekly report" in resp["body"] and "stale page" not in resp["body"]
+    csp = resp["headers"]["content-security-policy"]
+    assert "style-src 'sha256-" in csp and "script-src" not in csp

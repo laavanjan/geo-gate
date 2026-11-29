@@ -65,6 +65,7 @@ class Document:
     paragraphs: list[str] = field(default_factory=list)
     paragraph_has_link: list[bool] = field(default_factory=list)  # parallel to paragraphs
     text: str = ""
+    source: str = ""  # the raw input with "\n" line endings, to point findings at lines
 
     @property
     def word_count(self) -> int:
@@ -99,8 +100,8 @@ def _strip_inline_markdown(text: str) -> str:
 
 
 def parse_markdown(source: str) -> Document:
-    doc = Document(source_format="markdown")
     body = source.replace("\r\n", "\n")
+    doc = Document(source_format="markdown", source=body)
 
     match = _FRONT_MATTER.match(body)
     if match:
@@ -266,6 +267,7 @@ def parse_html(source: str) -> Document:
     parser.feed(source)
     parser.close()
     doc = parser.doc
+    doc.source = source.replace("\r\n", "\n")
     doc.h1_count = sum(1 for level, _ in doc.headings if level == 1)
     doc.text = " ".join(" ".join(parser._text).split())
     return doc

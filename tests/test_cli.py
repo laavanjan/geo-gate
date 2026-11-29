@@ -10,7 +10,8 @@ def test_import_ga4_then_report_html(tmp_path, root, capsys):
     assert "Imported" in capsys.readouterr().out
     out = tmp_path / "r" / "report.html"
     assert cli.main(["report", "--db", db, "--format", "html", "--out", str(out)]) == 0
-    assert "AI-referred traffic" in out.read_text(encoding="utf-8")
+    page = out.read_text(encoding="utf-8")
+    assert "Traffic from AI assistants" in page and "class='chart'" in page
 
 
 def test_import_ga4_needs_exactly_one_source(tmp_path, capsys):

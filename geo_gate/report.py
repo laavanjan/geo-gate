@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 from datetime import date, timedelta
 
@@ -23,6 +25,10 @@ SEARCH_PRICE = 10.0 / 1000
 SMALL_SAMPLE = 10
 SMALL_SAMPLE_NOTE = ("Small sample: only {n} answers in this run, so one answer moves the "
                      "rate by {step} points. Read week-over-week changes with care.")
+
+
+def _sha256(text: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
 
 
 def _pct(n: int, d: int) -> float:
@@ -165,6 +171,22 @@ def _traffic(store: Store, today: date) -> dict | None:
         """,
         (start.isoformat(), end.isoformat()),
     )
+    by_day = {
+        row["date"]: row for row in store.query(
+            """
+            SELECT date, COALESCE(SUM(sessions), 0) AS sessions,
+                   COALESCE(SUM(CASE WHEN is_ai(source) THEN sessions END), 0) AS ai_sessions
+            FROM ga4_daily WHERE date BETWEEN ? AND ? GROUP BY date
+            """,
+            (prev_start.isoformat(), end.isoformat()),
+        )
+    }
+    daily = []
+    for i in range(14):  # both weeks, one entry per day, zero-filled
+        day = (prev_start + timedelta(days=i)).isoformat()
+        row = by_day.get(day, {})
+        daily.append({"date": day, "sessions": row.get("sessions", 0),
+                      "ai_sessions": row.get("ai_sessions", 0)})
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
@@ -172,6 +194,7 @@ def _traffic(store: Store, today: date) -> dict | None:
         "previous": window(prev_start, prev_end),
         "pages": pages,
         "sources": sources,
+        "daily": daily,
     }
 
 
@@ -254,113 +277,302 @@ def to_markdown(r: dict) -> str:
 
 
 _CSS = """
-:root{color-scheme:light dark;--fg:#1d2433;--muted:#5d6779;--line:#dde2ea;--bg:#fff;
---card:#f6f8fb;--accent:#0b6bcb;--good:#1a7f37;--bad:#c2372b}
-@media (prefers-color-scheme:dark){:root{--fg:#e6e9ef;--muted:#9aa4b5;--line:#2c3443;
---bg:#12161d;--card:#1a2029;--accent:#5aa9ff;--good:#4ac26b;--bad:#ff7b72}}
-*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;
-color:var(--fg);background:var(--bg)}main{max-width:960px;margin:0 auto;padding:32px 20px 64px}
-h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:36px 0 12px}
-h3{font-size:15px;margin:24px 0 8px;color:var(--muted);text-transform:uppercase;
-letter-spacing:.04em}
-.sub{color:var(--muted);margin:0 0 24px}.kpis{display:grid;grid-template-columns:repeat(auto-fit,
-minmax(180px,1fr));gap:12px}.kpi{background:var(--card);border:1px solid var(--line);
-border-radius:10px;padding:14px 16px}.kpi b{display:block;font-size:26px;font-variant-numeric:
-tabular-nums}.kpi span{color:var(--muted);font-size:13px}table{width:100%;border-collapse:collapse;
-font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid
-var(--line)}th{color:var(--muted);font-weight:600;font-size:13px}td.n,th.n{text-align:right}
-.us td{font-weight:600}.bar{height:6px;background:var(--line);border-radius:3px;min-width:80px}
-.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
-.up{color:var(--good)}.down{color:var(--bad)}ul{padding-left:20px}.foot{color:var(--muted);
-font-size:13px;margin-top:28px}.notice{border:1px solid var(--line);border-left:4px solid
-var(--accent);background:var(--card);border-radius:6px;padding:10px 14px;margin:0 0 24px}
-nav{display:flex;gap:18px;margin:0 0 24px;font-size:14px}a{color:var(--accent)}
+:root{color-scheme:light dark;
+--paper:#fbfaf7;--surface:#fff;--sunken:#f1efe9;--ink:#1c1b19;--muted:#68655e;--faint:#9c988f;
+--line:#e6e2d9;--line-strong:#d3cec2;--accent:#4f46e5;--accent-soft:#eceafd;
+--up:#15803d;--down:#c2410c;--note:#fff7e0;--note-line:#e9c46a;
+--serif:"Iowan Old Style","Palatino Linotype",Charter,Georgia,ui-serif,serif;
+--mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{
+--paper:#121110;--surface:#1a1917;--sunken:#22201d;--ink:#ecebe6;--muted:#a8a49b;
+--faint:#77736b;--line:#2c2a26;--line-strong:#3d3a35;--accent:#9294ff;--accent-soft:#23224a;
+--up:#4ade80;--down:#fb923c;--note:#2a2414;--note-line:#a3832f}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+background:var(--paper);-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:880px;margin:0 auto;padding:0 24px}
+.top{border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:650;color:var(--ink)}
+.brand:hover{text-decoration:none}
+.logo{width:20px;height:20px;border-radius:6px;
+background:linear-gradient(135deg,var(--accent),#14b8a6)}
+nav{display:flex;gap:2px;font-size:14px}
+nav a{color:var(--muted);padding:6px 12px;border-radius:8px}
+nav a:hover{color:var(--ink);background:var(--sunken);text-decoration:none}
+nav a[aria-current=page]{color:var(--ink)}
+.mast{padding:48px 0 28px;border-bottom:3px double var(--line-strong)}
+.kicker{margin:0 0 10px;font-size:12px;font-weight:650;letter-spacing:.14em;
+text-transform:uppercase;color:var(--accent)}
+h1{font:600 clamp(34px,5vw,48px)/1.05 var(--serif);letter-spacing:-.02em;margin:0 0 12px}
+.dateline{margin:0;color:var(--muted);font-size:14px}
+.note{display:flex;gap:12px;align-items:flex-start;margin:24px 0 0;padding:12px 16px;
+background:var(--note);border-left:3px solid var(--note-line);border-radius:0 8px 8px 0;
+font-size:14px}
+.note b{flex:none;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding-top:2px}
+.lead{font:400 clamp(20px,2.6vw,25px)/1.45 var(--serif);margin:32px 0 0;max-width:36em}
+.lead b{font-weight:600}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:32px 0 0;
+border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fig{padding:18px 20px 18px 0}
+.fig+.fig{padding-left:20px;border-left:1px solid var(--line)}
+.fig b{display:block;font:600 36px/1.1 var(--serif);font-variant-numeric:tabular-nums;
+letter-spacing:-.02em}
+.fig span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+.fig .delta{display:inline-block;font:600 12px/1 system-ui,sans-serif;margin-top:8px;
+padding:4px 7px;border-radius:999px;background:var(--sunken);color:var(--muted)}
+.delta.up{color:var(--up)}
+.delta.down{color:var(--down)}
+section{margin-top:56px}
+h2{display:flex;align-items:baseline;gap:12px;font:600 24px/1.2 var(--serif);margin:0 0 6px;
+letter-spacing:-.01em}
+h2 .num{font:600 13px var(--mono);color:var(--accent)}
+.sub{margin:0 0 20px;color:var(--muted);font-size:14px}
+h3{font-size:12px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+margin:32px 0 10px}
+.chart{display:block;width:100%;height:150px}
+.chart .cur{fill:var(--accent)}
+.chart .prev{fill:var(--line-strong)}
+.chart rect:hover{opacity:.75}
+.axis{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;margin-top:6px}
+.legend{display:flex;gap:16px;color:var(--muted);font-size:12.5px;margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;
+vertical-align:-1px}
+.legend .cur{background:var(--accent)}
+.legend .prev{background:var(--line-strong)}
+.bars{display:grid;gap:10px}
+.bar-row{display:grid;grid-template-columns:minmax(120px,190px) 1fr 52px 48px;gap:14px;
+align-items:center;font-variant-numeric:tabular-nums}
+.bar-row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-row .v{text-align:right;font-weight:600}
+.bar-row .p{text-align:right;color:var(--faint);font-size:13px}
+.hbar{display:block;width:100%;height:8px}
+.hbar .track{fill:var(--sunken)}
+.hbar .fill{fill:var(--accent)}
+.us .name{font-weight:650}
+.us .name::after{content:"you";margin-left:8px;font-size:10.5px;font-weight:650;
+letter-spacing:.06em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);
+padding:2px 6px;border-radius:999px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 0;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:12.5px}
+td.n,th.n{text-align:right;padding-left:16px}
+td code{font:13px var(--mono)}
+.up{color:var(--up)}
+.down{color:var(--down)}
+ul.gaps{list-style:none;padding:0;margin:0}
+.gaps li{padding:10px 0;border-bottom:1px solid var(--line)}
+.gaps small{display:block;color:var(--muted);font-size:13px}
+.empty{padding:22px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--muted)}
+.empty b{display:block;color:var(--ink);margin-bottom:2px}
+.foot{margin-top:20px;color:var(--faint);font-size:13px}
+footer{margin:64px 0 40px;padding-top:18px;border-top:1px solid var(--line);color:var(--faint);
+font-size:13px}
+@media (max-width:640px){
+.wrap{padding:0 16px}.mast{padding-top:32px}
+.fig+.fig{padding-left:0;border-left:0}.fig{border-bottom:1px solid var(--line)}
+.figures{border-bottom:0}
+.bar-row{grid-template-columns:110px 1fr 44px}.bar-row .p{display:none}}
 """
+
+REPORT_CSP = (
+    "default-src 'none'; "
+    f"style-src {_sha256(_CSS)}; "
+    "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+
+def _day(iso: str, year: bool = False) -> str:
+    d = date.fromisoformat(iso[:10])
+    return f"{d.day} {d:%b}" + (f" {d.year}" if year else "")
 
 
 def _cls(v: float | None) -> str:
     return "" if not v else ("up" if v > 0 else "down")
 
 
+def _delta(text: str, value: float | None) -> str:
+    arrow = "" if not value else ("↑ " if value > 0 else "↓ ")
+    return f"<span class='delta {_cls(value)}'>{arrow}{html.escape(text.lstrip('+-'))}</span>" \
+        if value else f"<span class='delta'>{html.escape(text)}</span>"
+
+
+def _pct_change(cur: int, prev: int) -> float | None:
+    return 100.0 * (cur - prev) / prev if prev else None
+
+
+def _hbar(pct: float) -> str:
+    pct = max(0.0, min(100.0, pct))
+    return ("<svg class='hbar' viewBox='0 0 100 8' preserveAspectRatio='none' aria-hidden='true'>"
+            "<rect class='track' width='100' height='8' rx='4'/>"
+            f"<rect class='fill' width='{pct:.1f}' height='8' rx='4'/></svg>")
+
+
+def _chart(daily: list[dict], start: str) -> str:
+    e = html.escape
+    width, height, gap = 560, 150, 6
+    n = len(daily)
+    bar_w = (width - gap * (n - 1)) / n
+    top = max(d["ai_sessions"] for d in daily) or 1
+    rects = []
+    for i, d in enumerate(daily):
+        h = max(2.0, round(d["ai_sessions"] / top * (height - 8), 1))
+        cls = "cur" if d["date"] >= start else "prev"
+        rects.append(f"<rect class='{cls}' x='{i * (bar_w + gap):.1f}' y='{height - h}' "
+                     f"width='{bar_w:.1f}' height='{h}' rx='3'><title>{e(_day(d['date']))}: "
+                     f"{d['ai_sessions']} AI sessions of {d['sessions']}</title></rect>")
+    total = sum(d["ai_sessions"] for d in daily)
+    return (f"<svg class='chart' viewBox='0 0 {width} {height}' preserveAspectRatio='none' "
+            f"role='img' aria-label='AI-referred sessions per day over 14 days, {total} in "
+            f"total'>{''.join(rects)}</svg>"
+            f"<div class='axis'><span>{e(_day(daily[0]['date']))}</span>"
+            f"<span>{e(_day(start))}</span><span>{e(_day(daily[-1]['date']))}</span></div>"
+            "<div class='legend'><span><i class='cur'></i>This week</span>"
+            "<span><i class='prev'></i>Week before</span></div>")
+
+
+def _lead(v: dict | None, t: dict | None) -> str:
+    e = html.escape
+    parts = []
+    if v:
+        change = "" if v["brand_change"] is None else \
+            f", {'up' if v['brand_change'] >= 0 else 'down'} {abs(v['brand_change']):.1f} points"
+        parts.append(f"<b>{e(v['brand'])}</b> was named in <b>{v['brand_rate']}%</b> of AI "
+                     f"answers{change}.")
+    if t:
+        c, p = t["current"], t["previous"]
+        change = _pct_change(c["ai_sessions"], p["ai_sessions"])
+        trend = "" if change is None else \
+            f", {'up' if change >= 0 else 'down'} {abs(change):.0f}% on the week before"
+        parts.append(f"AI assistants sent <b>{c['ai_sessions']:,}</b> visits, "
+                     f"<b>{c['ai_share']}%</b> of all traffic{trend}.")
+    if not parts:
+        return "Nothing to report yet."
+    return " ".join(parts)
+
+
 def to_html(r: dict) -> str:
     e = html.escape
-    parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-             f"<title>GEO weekly report {e(r['generated'])}</title><style>{_CSS}</style>"
-             f"</head><body><main>"
-             + (f"<nav><a href='{e(r['home'])}'>Try the checker</a><a href='{e(r['home'])}report'>"
-                f"Weekly report</a></nav>" if r.get("home") else "")
-             + "<h1>GEO weekly report</h1>"
-             f"<p class='sub'>Generated {e(r['generated'])}</p>"]
-    if r.get("notice"):
-        parts.append(f"<p class='notice' role='note'><b>Note:</b> {e(r['notice'])}</p>")
     v, t = r["visibility"], r["traffic"]
-    kpis = []
-    if v:
-        kpis += [(f"{v['brand_rate']}%", f"AI answers naming {e(v['brand'])} "
-                  f"({_signed(v['brand_change'])})"),
-                 (str(v["brand_cited"]), f"times {e(v['brand'])} was cited")]
-    if t:
-        kpis += [(str(t["current"]["ai_sessions"]), "AI-referred sessions, last 7 days"),
-                 (str(t["current"]["ai_key_events"]), "key events from AI traffic")]
-    if kpis:
-        parts.append("<div class='kpis'>" + "".join(
-            f"<div class='kpi'><b>{b}</b><span>{s}</span></div>" for b, s in kpis) + "</div>")
+    home = r.get("home")
+    generated = date.fromisoformat(r["generated"])
+    parts = [
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>GEO weekly report {e(r['generated'])}</title><style>{_CSS}</style></head><body>"
+        "<header class='top'><div class='wrap'>"
+        + (f"<a class='brand' href='{e(home)}'>" if home else "<span class='brand'>")
+        + "<span class='logo' aria-hidden='true'></span>geo-gate"
+        + ("</a>" if home else "</span>")
+        + (f"<nav><a href='{e(home)}'>Try the checker</a><a href='{e(home)}report' "
+           "aria-current='page'>Weekly report</a></nav>" if home else "")
+        + "</div></header><main class='wrap'><div class='mast'>"
+        f"<p class='kicker'>Weekly briefing &middot; Week {generated.isocalendar().week}</p>"
+        "<h1>GEO weekly report</h1>"
+        f"<p class='dateline'>Generated {e(_day(r['generated'], year=True))}"
+        + (f" &middot; Traffic for {e(_day(t['start']))} to {e(_day(t['end'], year=True))}"
+           if t else "")
+        + "</p>"
+    ]
+    if r.get("notice"):
+        parts.append(f"<p class='note' role='note'><b>Note:</b><span>{e(r['notice'])}</span></p>")
+    parts.append(f"</div><p class='lead'>{_lead(v, t)}</p>")
 
-    parts.append("<h2>AI search visibility</h2>")
-    if v and v["small_sample"]:
-        parts.append(f"<p class='sub'>{e(_small_note(v['answered']))}</p>")
+    figures = []
     if v:
-        rows = "".join(
-            f"<tr class='{'us' if s['is_brand'] else ''}'><td>{e(s['entity'])}</td>"
-            f"<td><div class='bar'><i style='width:{s['rate']}%'></i></div></td>"
-            f"<td class='n'>{s['rate']}%</td><td class='n'>{s['first']}</td>"
-            f"<td class='n'>{s['cited']}</td>"
-            f"<td class='n {_cls(s['change'])}'>{_signed(s['change'])}</td></tr>"
-            for s in v["share"])
-        parts.append("<table><tr><th>Company</th><th></th><th class='n'>Answers</th>"
-                     "<th class='n'>First</th><th class='n'>Cited</th><th class='n'>Change</th>"
-                     f"</tr>{rows}</table>")
-        parts.append("<h3>Brand mention rate by topic</h3><table><tr><th>Topic</th>"
-                     "<th class='n'>Answers</th><th class='n'>Brand named</th></tr>" + "".join(
+        figures.append((f"{v['brand_rate']}%", f"of AI answers name {e(v['brand'])}",
+                        _delta(_signed(v["brand_change"]), v["brand_change"])))
+        figures.append((str(v["brand_cited"]), f"times {e(v['brand'])} was cited", ""))
+    if t:
+        c, p = t["current"], t["previous"]
+        change = _pct_change(c["ai_sessions"], p["ai_sessions"])
+        figures.append((f"{c['ai_sessions']:,}", "visits from AI assistants",
+                        _delta(_change(c["ai_sessions"], p["ai_sessions"]), change)))
+        share_change = round(c["ai_share"] - p["ai_share"], 1)
+        figures.append((f"{c['ai_share']}%", "of all traffic",
+                        _delta(_signed(share_change), share_change)))
+        if c["ai_sessions"]:
+            figures.append((f"{round(100 * c['ai_engaged'] / c['ai_sessions'])}%",
+                            "of AI visits were engaged", ""))
+        if c["ai_key_events"]:
+            figures.append((str(c["ai_key_events"]), "key events from AI visits", ""))
+    if figures:
+        parts.append("<div class='figures'>" + "".join(
+            f"<div class='fig'><b>{b}</b><span>{s}</span>{d}</div>" for b, s, d in figures)
+            + "</div>")
+
+    parts.append("<section><h2><span class='num'>01</span>AI search visibility</h2>")
+    if v:
+        parts.append(f"<p class='sub'>How often AI search names each company across "
+                     f"{v['answered']} buyer questions.</p>")
+        if v["small_sample"]:
+            parts.append(f"<p class='note' role='note'><b>Heads up</b>"
+                         f"<span>{e(_small_note(v['answered']))}</span></p>")
+        parts.append("<h3>Share of answers</h3><div class='bars'>" + "".join(
+            f"<div class='bar-row{' us' if s['is_brand'] else ''}'>"
+            f"<span class='name'>{e(s['entity'])}</span>{_hbar(s['rate'])}"
+            f"<span class='v'>{s['rate']}%</span>"
+            f"<span class='p {_cls(s['change'])}'>{e(_signed(s['change'], ''))}</span></div>"
+            for s in v["share"]) + "</div>")
+        parts.append("<table><tr><th>Company</th><th class='n'>Named first</th>"
+                     "<th class='n'>Cited</th></tr>" + "".join(
+                         f"<tr><td>{e(s['entity'])}</td><td class='n'>{s['first']}</td>"
+                         f"<td class='n'>{s['cited']}</td></tr>" for s in v["share"])
+                     + "</table>")
+        parts.append("<h3>By topic</h3><table><tr><th>Topic</th><th class='n'>Answers</th>"
+                     f"<th class='n'>Named {e(v['brand'])}</th></tr>" + "".join(
                          f"<tr><td>{e(x['topic'] or '-')}</td><td class='n'>{x['answers']}</td>"
                          f"<td class='n'>{x['rate']}%</td></tr>" for x in v["by_topic"])
                      + "</table>")
         if v["gaps"]:
-            parts.append("<h3>Gaps: competitors named, we were not</h3><ul>" + "".join(
-                f"<li>{e(g['prompt'])} <span class='sub'>({e(g['competitors'])})</span></li>"
-                for g in v["gaps"]) + "</ul>")
+            parts.append("<h3>Gaps: competitors named, you were not</h3><ul class='gaps'>"
+                         + "".join(f"<li>{e(g['prompt'])}<small>{e(g['competitors'])}</small>"
+                                   "</li>" for g in v["gaps"]) + "</ul>")
         if v["domains"]:
-            parts.append("<h3>Most-cited sources</h3><table><tr><th>Domain</th>"
-                         "<th class='n'>Citations</th></tr>" + "".join(
-                             f"<tr><td>{e(d['domain'])}</td><td class='n'>{d['citations']}</td>"
-                             "</tr>" for d in v["domains"]) + "</table>")
+            top = max(d["citations"] for d in v["domains"]) or 1
+            parts.append("<h3>Most-cited sources</h3><div class='bars'>" + "".join(
+                f"<div class='bar-row'><span class='name'>{e(d['domain'])}</span>"
+                f"{_hbar(100 * d['citations'] / top)}<span class='v'>{d['citations']}</span>"
+                "<span class='p'></span></div>" for d in v["domains"]) + "</div>")
         run = v["run"]
         parts.append(f"<p class='foot'>Run {run['id']} on {e(run['started_at'])} with "
                      f"{e(run['model'] or '')}: {run['prompts']} prompts, {run['errors']} errors,"
                      f" {run['searches']} searches, about ${v['cost_usd']}.</p>")
     else:
-        parts.append("<p class='sub'>No tracker runs yet. The tracker asks AI search a set of "
-                     "buyer questions each week and needs a model, which this deployment "
-                     "does not have configured.</p>")
+        parts.append("<div class='empty'><b>No tracker runs yet</b>Each week the tracker asks AI "
+                     "search the same buyer questions and records which companies it names. "
+                     "It needs a model, which this deployment does not have configured.</div>")
+    parts.append("</section>")
 
-    parts.append("<h2>AI-referred traffic (GA4)</h2>")
+    parts.append("<section><h2><span class='num'>02</span>Traffic from AI assistants</h2>")
     if t:
-        c, p = t["current"], t["previous"]
-        parts.append(f"<p>{e(t['start'])} to {e(t['end'])}: <b>{c['ai_sessions']}</b> sessions "
-                     f"from AI assistants, {c['ai_share']}% of {c['sessions']} total "
-                     f"({_change(c['ai_sessions'], p['ai_sessions'])} vs the week before).</p>")
+        c = t["current"]
+        parts.append(f"<p class='sub'>Visits that GA4 attributes to ChatGPT, Perplexity, Gemini, "
+                     f"Claude and other assistants: {c['ai_sessions']:,} of {c['sessions']:,} "
+                     "sessions this week.</p>")
+        if t.get("daily"):
+            parts.append("<h3>Per day</h3>" + _chart(t["daily"], t["start"]))
         if t["sources"]:
-            parts.append("<table><tr><th>Source</th><th class='n'>Sessions</th></tr>" + "".join(
-                f"<tr><td>{e(s['source'])}</td><td class='n'>{s['sessions']}</td></tr>"
-                for s in t["sources"]) + "</table>")
+            total = sum(s["sessions"] for s in t["sources"]) or 1
+            parts.append("<h3>Where they came from</h3><div class='bars'>" + "".join(
+                f"<div class='bar-row'><span class='name'>{e(s['source'])}</span>"
+                f"{_hbar(100 * s['sessions'] / total)}<span class='v'>{s['sessions']}</span>"
+                f"<span class='p'>{round(100 * s['sessions'] / total)}%</span></div>"
+                for s in t["sources"]) + "</div>")
         if t["pages"]:
-            parts.append("<h3>Landing pages for AI traffic</h3><table><tr><th>Page</th>"
-                         "<th class='n'>Sessions</th><th class='n'>Key events</th></tr>" +
-                         "".join(f"<tr><td>{e(x['page_path'])}</td><td class='n'>{x['sessions']}"
-                                 f"</td><td class='n'>{x['key_events']}</td></tr>"
-                                 for x in t["pages"]) + "</table>")
+            events = any(x["key_events"] for x in t["pages"])
+            parts.append("<h3>Where they landed</h3><table><tr><th>Page</th>"
+                         "<th class='n'>Sessions</th>"
+                         + ("<th class='n'>Key events</th>" if events else "") + "</tr>"
+                         + "".join(f"<tr><td><code>{e(x['page_path'])}</code></td>"
+                                   f"<td class='n'>{x['sessions']}</td>"
+                                   + (f"<td class='n'>{x['key_events']}</td>" if events else "")
+                                   + "</tr>" for x in t["pages"]) + "</table>")
     else:
-        parts.append("<p class='sub'>No GA4 data loaded.</p>")
-    parts.append("</main></body></html>")
+        parts.append("<div class='empty'><b>No GA4 data loaded.</b>Drop a GA4 export into the "
+                     "data bucket's ga4/ folder, or run <code>geo-gate import-ga4</code>.</div>")
+    parts.append("</section><footer>Made with geo-gate. Visibility data comes from AI web search "
+                 "answers; traffic data from Google Analytics 4.</footer></main></body></html>")
     return "".join(parts)
