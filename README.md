@@ -5,6 +5,17 @@
 
 **Pre-publish content checks and AI-search visibility tracking for a B2B marketing team.**
 
+**In plain words:**
+
+1. Before a company publishes a blog post or web page, geo-gate checks it for mistakes that
+   make it harder to find on Google or in AI answers, like a missing description, broken
+   links or claims without a source.
+2. It gives the page a score out of 100 and tells you exactly what to fix.
+3. Every week, it also asks AI assistants like ChatGPT the questions customers ask, and
+   reports how often your company gets mentioned compared with competitors.
+
+**Try it:** [paste a draft or check any page](https://ygqimgbiftdv65gdxfbuus6oja0qclnr.lambda-url.us-east-1.on.aws/)
+
 Marketing teams publish blogs, press releases and case studies every week. Two questions
 come up every time:
 
