@@ -20,18 +20,18 @@ report every week.
 
 ```mermaid
 flowchart TB
-    subgraph gate["Before publishing: Try-it page, CLI, GitHub PR check, MCP"]
-        direction LR
-        A["Draft or URL<br/>post, release, page"] --> B["Rule checks<br/>SEO, schema, GEO"]
-        B --> C["Claim review<br/>Claude, optional"]
-        C --> D["Score and fixes<br/>ready or not"]
-    end
     subgraph weekly["Every week: AWS Lambda on a schedule"]
         direction LR
         E["Weekly run<br/>EventBridge"] --> F["Ask AI search<br/>buyer questions"]
         F --> G["Store results<br/>SQLite on S3"]
         H["GA4 export<br/>AI-referred traffic"] --> G
         G --> I["Weekly report<br/>share of voice"]
+    end
+    subgraph gate["Before publishing: Try-it page, CLI, GitHub PR check, MCP"]
+        direction LR
+        A["Draft or URL<br/>post, release, page"] --> B["Rule checks<br/>SEO, schema, GEO"]
+        B --> C["Claim review<br/>Claude, optional"]
+        C --> D["Score and fixes<br/>ready or not"]
     end
 
     classDef check fill:#EEEDFE,stroke:#534AB7,color:#3C3489
