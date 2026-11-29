@@ -138,9 +138,42 @@ footer{margin:40px 0 48px;color:var(--faint);font-size:13px}
 h1{font-size:24px}.summary{grid-template-columns:auto 1fr}
 .actions{grid-column:1/-1;flex-direction:row;align-items:center}
 .finding{grid-template-columns:1fr}header nav{gap:12px}}
+.tabs{position:relative}
+.tab{border-bottom-color:transparent!important;transition:color .2s}
+.ink{position:absolute;bottom:-1px;left:0;height:2px;width:0;background:var(--accent);
+border-radius:2px;transition:transform .3s cubic-bezier(.2,.7,.2,1),
+width .3s cubic-bezier(.2,.7,.2,1)}
+.input{position:relative;overflow:hidden}
+.progress{position:absolute;top:0;left:0;right:0;height:3px;opacity:0;transition:opacity .2s;
+pointer-events:none}
+.progress::after{content:"";position:absolute;top:0;bottom:0;width:40%;background:var(--accent);
+border-radius:2px;animation:slide 1.1s ease-in-out infinite}
+.loading .progress{opacity:1}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+.chip,.filter,.primary{transition:background-color .15s,border-color .15s,color .15s,
+transform .12s,opacity .2s}
+.chip:active,.filter:active,.primary:active{transform:scale(.97)}
+textarea,input[type=url]{transition:border-color .15s,box-shadow .15s}
+textarea:focus,input[type=url]:focus{outline:none;border-color:var(--accent);
+box-shadow:0 0 0 3px var(--accent-soft)}
+#result{transition:opacity .25s}
+#result.stale{opacity:.5}
+.rise{animation:rise .42s cubic-bezier(.2,.7,.2,1) both}
+.fade{animation:fade .2s ease-out both}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.ring .bar{transition:stroke-dasharray .9s cubic-bezier(.2,.7,.2,1),stroke .3s,stroke-opacity .2s}
+.verdict{transition:color .3s}
+.finding{transition:background-color .15s}
+.finding:hover{background:var(--bg)}
+.live{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted);
+cursor:pointer;user-select:none}
+.live input{accent-color:var(--accent);margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;
+animation-iteration-count:1!important;transition-duration:.01ms!important}}
 """
 
-SCRIPT = """
+SCRIPT = r"""
 const $ = (id) => document.getElementById(id);
 const SEV_ORDER = {error: 0, warn: 1, info: 2};
 const SEV_LABEL = {error: "Error", warn: "Warning", info: "Tip"};
@@ -149,9 +182,15 @@ const AREAS = [
   ["a11y", "Accessibility"], ["schema", "Structured data"], ["geo", "AI search (GEO)"],
   ["claims", "Claims"],
 ];
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const RING_R = 38, RING_C = 2 * Math.PI * RING_R;
 let mode = "draft";
 let last = null;
 let filter = "all";
+let seq = 0;
+let inflight = null;
+let typingTimer = null;
+let view = null;  // live references into the rendered summary, for in-place updates
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -160,15 +199,29 @@ function el(tag, cls, text) {
   return node;
 }
 
+function moveInk() {
+  const tab = document.querySelector(".tab[aria-selected=true]");
+  const ink = document.querySelector(".ink");
+  ink.style.width = tab.offsetWidth + "px";
+  ink.style.transform = `translateX(${tab.offsetLeft}px)`;
+}
+
 function show(which) {
   mode = which;
   for (const name of ["draft", "url"]) {
     const tab = $("tab-" + name);
     tab.setAttribute("aria-selected", String(name === which));
     tab.tabIndex = name === which ? 0 : -1;
-    $("panel-" + name).hidden = name !== which;
+    const panel = $("panel-" + name);
+    panel.hidden = name !== which;
+    if (name === which) {  // replay the entrance animation on the panel being shown
+      panel.classList.remove("rise");
+      void panel.offsetWidth;
+      panel.classList.add("rise");
+    }
   }
-  (which === "draft" ? $("draft") : $("url")).focus();
+  moveInk();
+  (which === "draft" ? $("draft") : $("url")).focus({preventScroll: true});
 }
 $("tab-draft").addEventListener("click", () => show("draft"));
 $("tab-url").addEventListener("click", () => show("url"));
@@ -178,6 +231,9 @@ document.querySelector(".tabs").addEventListener("keydown", (e) => {
     $("tab-" + mode).focus();
   }
 });
+addEventListener("resize", moveInk);
+moveInk();
+
 $("example").addEventListener("click", () => {
   $("draft").value = $("example-text").content.textContent;
   $("format").value = "markdown";
@@ -187,7 +243,29 @@ for (const chip of document.querySelectorAll("[data-url]")) {
   chip.addEventListener("click", () => { $("url").value = chip.dataset.url; run(); });
 }
 
-function ring(score) {
+function tween(node, from, to) {
+  if (REDUCED || from === to) { node.textContent = String(to); return; }
+  const start = performance.now(), duration = 700;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    node.textContent = String(Math.round(from + (to - from) * eased));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function ringColor(score) {
+  return score >= 90 ? "var(--ok)" : score >= 70 ? "var(--warn)" : "var(--error)";
+}
+
+function setRing(bar, score) {
+  bar.setAttribute("stroke-dasharray", `${RING_C * score / 100} ${RING_C}`);
+  bar.setAttribute("stroke", ringColor(score));
+  bar.setAttribute("stroke-opacity", score > 0 ? "1" : "0");  // no stray dot at zero
+}
+
+function ring() {
   const ns = "http://www.w3.org/2000/svg";
   const wrap = el("div", "ring");
   const svg = document.createElementNS(ns, "svg");
@@ -195,24 +273,22 @@ function ring(score) {
   svg.setAttribute("width", "88");
   svg.setAttribute("height", "88");
   svg.setAttribute("aria-hidden", "true");
-  const r = 38, c = 2 * Math.PI * r;
-  const color = score >= 90 ? "var(--ok)" : score >= 70 ? "var(--warn)" : "var(--error)";
-  const parts = [["track", c]];
-  if (score > 0) parts.push(["bar", c * score / 100]);  // a zero-length round cap is a dot
-  for (const [cls, dash] of parts) {
+  const circles = {};
+  for (const cls of ["track", "bar"]) {
     const circle = document.createElementNS(ns, "circle");
     circle.setAttribute("cx", "44"); circle.setAttribute("cy", "44");
-    circle.setAttribute("r", String(r)); circle.setAttribute("fill", "none");
+    circle.setAttribute("r", String(RING_R)); circle.setAttribute("fill", "none");
     circle.setAttribute("stroke-width", "8"); circle.setAttribute("class", cls);
     circle.setAttribute("stroke-linecap", "round");
-    circle.setAttribute("stroke-dasharray", `${dash} ${c}`);
-    if (cls === "bar") circle.setAttribute("stroke", color);
+    const dash = cls === "track" ? RING_C : 0;
+    circle.setAttribute("stroke-dasharray", `${dash} ${RING_C}`);
     svg.append(circle);
+    circles[cls] = circle;
   }
-  wrap.append(svg, el("b", "", String(score)));
+  const num = el("b", "", "0");
+  wrap.append(svg, num);
   wrap.setAttribute("role", "img");
-  wrap.setAttribute("aria-label", `Score ${score} out of 100`);
-  return wrap;
+  return {wrap, bar: circles.bar, num};
 }
 
 function areaOf(check) {
@@ -220,103 +296,139 @@ function areaOf(check) {
   return AREAS.find(([key]) => key === prefix)?.[1] || "Other";
 }
 
-function render() {
-  const result = last;
-  const out = $("result");
-  out.replaceChildren();
-  if (!result) return;
-
-  const summary = el("section", "card summary");
-  summary.setAttribute("aria-label", "Result");
-  const text = el("div");
-  text.append(el("p", "verdict " + (result.passed ? "pass" : "fail"),
-                 result.passed ? "Ready to publish" : "Not ready to publish"));
-  const parts = [`${result.word_count} words`];
-  if (result.title) parts.unshift(`"${result.title}"`);
-  text.append(el("p", "meta", parts.join(" - ")));
-  text.append(el("p", "meta", result.passed
-    ? "No errors. Warnings and tips are worth a look before you publish."
-    : "Fix the errors first; they block publishing."));
-  const actions = el("div", "actions");
-  const copy = el("button", "chip", "Copy as Markdown");
-  copy.type = "button";
-  copy.addEventListener("click", async () => {
-    await navigator.clipboard.writeText(asMarkdown(result));
-    copy.textContent = "Copied";
-    setTimeout(() => { copy.textContent = "Copy as Markdown"; }, 1500);
+function copyButton(label, text) {
+  const button = el("button", "chip", label);
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(text());
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = label; }, 1500);
   });
-  actions.append(copy);
-  if (result.source && result.source !== "inline") {
-    const share = el("button", "chip", "Copy share link");
-    share.type = "button";
-    share.addEventListener("click", async () => {
-      const link = new URL(location.href);
-      link.search = new URLSearchParams({url: result.source}).toString();
-      await navigator.clipboard.writeText(link.toString());
-      share.textContent = "Link copied";
-      setTimeout(() => { share.textContent = "Copy share link"; }, 1500);
-    });
-    actions.append(share);
-  }
-  summary.append(ring(result.score), text, actions);
-  out.append(summary);
+  return button;
+}
 
-  const counts = {error: 0, warn: 0, info: 0};
-  for (const f of result.findings) counts[f.severity] += 1;
-  const filters = el("div", "filters");
+function buildSummary() {
+  const summary = el("section", "card summary rise");
+  summary.setAttribute("aria-label", "Result");
+  const r = ring();
+  const text = el("div");
+  const verdict = el("p", "verdict");
+  const meta = el("p", "meta");
+  const advice = el("p", "meta");
+  text.append(verdict, meta, advice);
+  const actions = el("div", "actions");
+  actions.append(copyButton("Copy as Markdown", () => asMarkdown(last)));
+  const share = copyButton("Copy share link", () => {
+    const link = new URL(location.href);
+    link.search = new URLSearchParams({url: last.source}).toString();
+    return link.toString();
+  });
+  actions.append(share);
+  summary.append(r.wrap, text, actions);
+
+  const filters = el("div", "filters rise");
   filters.setAttribute("role", "group");
   filters.setAttribute("aria-label", "Filter findings");
-  for (const [key, label, n] of [["all", "All", result.findings.length],
-      ["error", "Errors", counts.error], ["warn", "Warnings", counts.warn],
-      ["info", "Tips", counts.info]]) {
+  const filterButtons = {};
+  for (const [key, label] of [["all", "All"], ["error", "Errors"], ["warn", "Warnings"],
+                              ["info", "Tips"]]) {
     const b = el("button", "filter", label);
     b.type = "button";
-    b.setAttribute("aria-pressed", String(filter === key));
-    b.append(el("span", "n", String(n)));
-    b.addEventListener("click", () => { filter = key; render(); });
+    const n = el("span", "n", "0");
+    b.append(n);
+    b.addEventListener("click", () => {
+      if (filter === key) return;
+      filter = key;
+      // Keep the page height while switching, so a shorter list doesn't jump the scroll.
+      view.list.style.minHeight = Math.max(view.list.offsetHeight,
+        parseFloat(view.list.style.minHeight) || 0) + "px";
+      syncFilters();
+      renderList(true);
+    });
     filters.append(b);
+    filterButtons[key] = {button: b, n};
   }
-  out.append(filters);
+  const list = el("div", "list");
+  $("result").replaceChildren(summary, filters, list);
+  view = {r, verdict, meta, advice, share, filterButtons, list, score: 0};
+}
 
-  const shown = result.findings
+function syncFilters() {
+  for (const [key, {button}] of Object.entries(view.filterButtons)) {
+    button.setAttribute("aria-pressed", String(filter === key));
+  }
+}
+
+function update(result, fresh) {
+  if (!view || fresh) buildSummary();
+  const v = view;
+  v.r.wrap.setAttribute("aria-label", `Score ${result.score} out of 100`);
+  requestAnimationFrame(() => requestAnimationFrame(() => setRing(v.r.bar, result.score)));
+  tween(v.r.num, v.score, result.score);
+  v.score = result.score;
+  v.verdict.className = "verdict " + (result.passed ? "pass" : "fail");
+  v.verdict.textContent = result.passed ? "Ready to publish" : "Not ready to publish";
+  const parts = [`${result.word_count} words`];
+  if (result.title) parts.unshift(`"${result.title}"`);
+  v.meta.textContent = parts.join(" - ");
+  v.advice.textContent = result.passed
+    ? "No errors. Warnings and tips are worth a look before you publish."
+    : "Fix the errors first; they block publishing.";
+  v.share.hidden = !result.source || result.source === "inline";
+  const counts = {all: result.findings.length, error: 0, warn: 0, info: 0};
+  for (const f of result.findings) counts[f.severity] += 1;
+  for (const [key, {n}] of Object.entries(v.filterButtons)) n.textContent = String(counts[key]);
+  syncFilters();
+  v.list.style.minHeight = "";  // a new result sets its own height
+  renderList(fresh);
+}
+
+function renderList(animate) {
+  const list = view.list;
+  const shown = last.findings
     .filter((f) => filter === "all" || f.severity === filter)
     .sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
+  const nodes = [];
   if (!shown.length) {
-    const empty = el("div", "card empty",
-      result.findings.length ? "Nothing in this group." : "No issues found. Nice work.");
-    out.append(empty);
-    return;
-  }
-  const groups = new Map();
-  for (const f of shown) {
-    const area = areaOf(f.check);
-    if (!groups.has(area)) groups.set(area, []);
-    groups.get(area).push(f);
-  }
-  const ordered = [...groups].sort((a, b) =>
-    Math.min(...a[1].map((f) => SEV_ORDER[f.severity])) -
-    Math.min(...b[1].map((f) => SEV_ORDER[f.severity])));
-  for (const [area, items] of ordered) {
-    const group = el("section", "group");
-    group.append(el("h2", "", `${area} (${items.length})`));
-    const list = el("div", "card");
-    for (const f of items) {
-      const row = el("div", "finding");
-      row.append(el("span", "pill " + f.severity, SEV_LABEL[f.severity]));
-      const body = el("div");
-      body.append(el("div", "msg", f.message));
-      if (f.fix) {
-        const fix = el("div", "fix");
-        fix.append(el("b", "", "Fix: "), document.createTextNode(f.fix));
-        body.append(fix);
-      }
-      body.append(el("div", "id", f.check));
-      row.append(body);
-      list.append(row);
+    nodes.push(el("div", "card empty",
+      last.findings.length ? "Nothing in this group." : "No issues found. Nice work."));
+  } else {
+    const groups = new Map();
+    for (const f of shown) {
+      const area = areaOf(f.check);
+      if (!groups.has(area)) groups.set(area, []);
+      groups.get(area).push(f);
     }
-    group.append(list);
-    out.append(group);
+    const ordered = [...groups].sort((a, b) =>
+      Math.min(...a[1].map((f) => SEV_ORDER[f.severity])) -
+      Math.min(...b[1].map((f) => SEV_ORDER[f.severity])));
+    for (const [area, items] of ordered) {
+      const group = el("section", "group");
+      group.append(el("h2", "", `${area} (${items.length})`));
+      const card = el("div", "card");
+      for (const f of items) {
+        const row = el("div", "finding");
+        row.append(el("span", "pill " + f.severity, SEV_LABEL[f.severity]));
+        const body = el("div");
+        body.append(el("div", "msg", f.message));
+        if (f.fix) {
+          const fix = el("div", "fix");
+          fix.append(el("b", "", "Fix: "), document.createTextNode(f.fix));
+          body.append(fix);
+        }
+        body.append(el("div", "id", f.check));
+        row.append(body);
+        card.append(row);
+      }
+      group.append(card);
+      nodes.push(group);
+    }
   }
+  nodes.forEach((node, i) => {
+    node.classList.add(animate ? "rise" : "fade");
+    if (animate) node.style.animationDelay = `${Math.min(i, 6) * 45}ms`;
+  });
+  list.replaceChildren(...nodes);
 }
 
 function asMarkdown(r) {
@@ -325,48 +437,80 @@ function asMarkdown(r) {
   for (const f of [...r.findings].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity])) {
     lines.push(`- **${SEV_LABEL[f.severity]}** ${f.message}` + (f.fix ? ` Fix: ${f.fix}` : ""));
   }
-  return lines.join("\\n");
+  return lines.join("\n");
 }
 
-async function run() {
+function setStatus(text, isError) {
+  $("status").textContent = text;
+  $("status").className = isError ? "error" : "";
+}
+
+async function run(options = {}) {
+  const quiet = Boolean(options.quiet);
   const payload = mode === "draft"
     ? {content: $("draft").value, format: $("format").value}
     : {url: $("url").value.trim()};
   if (!(payload.content || payload.url)) {
-    $("status").textContent = mode === "draft" ? "Paste a draft first." : "Enter a URL first.";
-    $("status").className = "error";
+    if (!quiet) setStatus(mode === "draft" ? "Paste a draft first." : "Enter a URL first.", true);
     return;
   }
+  const id = ++seq;
+  if (inflight) inflight.abort();
+  inflight = new AbortController();
+  const card = document.querySelector(".input");
   const button = $("run");
-  button.disabled = true;
-  button.classList.add("busy");
-  $("label").textContent = "Checking...";
-  $("status").textContent = payload.url ? "Fetching the page..." : "";
-  $("status").className = "";
+  card.classList.add("loading");
+  $("result").classList.toggle("stale", Boolean(last));
+  if (!quiet) {
+    button.disabled = true;
+    button.classList.add("busy");
+    $("label").textContent = "Checking...";
+  }
+  setStatus(payload.url ? "Fetching the page..." : "");
   try {
-    const res = await fetch("api/try", {method: "POST",
+    const res = await fetch("api/try", {method: "POST", signal: inflight.signal,
       headers: {"content-type": "application/json"}, body: JSON.stringify(payload)});
     const data = await res.json().catch(() => ({}));
+    if (id !== seq) return;  // a newer check started; drop this answer
     if (!res.ok) throw new Error(data.error || "The check failed (HTTP " + res.status + ").");
-    $("status").textContent = "";
+    setStatus("");
+    const fresh = !last || !quiet;
+    if (!quiet) filter = "all";
     last = data;
-    filter = "all";
-    render();
-    $("result").scrollIntoView({behavior: "smooth", block: "start"});
+    update(data, fresh);
+    if (!quiet) {
+      const top = $("result").getBoundingClientRect().top;
+      if (top > innerHeight * 0.75 || top < 0) {
+        $("result").scrollIntoView({behavior: REDUCED ? "auto" : "smooth", block: "start"});
+      }
+    }
   } catch (err) {
-    $("status").textContent = err.message;
-    $("status").className = "error";
+    if (err.name === "AbortError" || id !== seq) return;
+    setStatus(err.message, true);
   } finally {
-    button.disabled = false;
-    button.classList.remove("busy");
-    $("label").textContent = "Check";
+    if (id === seq) {
+      card.classList.remove("loading");
+      $("result").classList.remove("stale");
+      button.disabled = false;
+      button.classList.remove("busy");
+      $("label").textContent = "Check";
+    }
   }
 }
-$("run").addEventListener("click", run);
+$("run").addEventListener("click", () => run());
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run();
 });
 $("url").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+// Live checking: re-check a draft shortly after typing stops.
+for (const id of ["draft", "format"]) {
+  $(id).addEventListener(id === "draft" ? "input" : "change", () => {
+    clearTimeout(typingTimer);
+    if (!$("live").checked || $("draft").value.trim().length < 20) return;
+    typingTimer = setTimeout(() => run({quiet: true}), 600);
+  });
+}
 
 const shared = new URLSearchParams(location.search).get("url");
 if (shared) { show("url"); $("url").value = shared; run(); }
@@ -415,11 +559,13 @@ and a fix for every SEO, structured data, accessibility and AI-search issue.</p>
 </section>
 
 <section class="card input" aria-label="What to check">
+<div class="progress" aria-hidden="true"></div>
 <div class="tabs" role="tablist">
 <button class="tab" id="tab-draft" role="tab" aria-selected="true"
  aria-controls="panel-draft" type="button">Paste a draft</button>
 <button class="tab" id="tab-url" role="tab" aria-selected="false" aria-controls="panel-url"
  tabindex="-1" type="button">Check a URL</button>
+<span class="ink" aria-hidden="true"></span>
 </div>
 <div id="panel-draft" role="tabpanel" aria-labelledby="tab-draft">
 <label class="hint" for="draft">Markdown with YAML front matter, or HTML</label>
@@ -428,6 +574,7 @@ and a fix for every SEO, structured data, accessibility and AI-search issue.</p>
 <div class="row"><label class="hint" for="format">Format</label>
 <select id="format"><option value="markdown">Markdown</option>
 <option value="html">HTML</option></select>
+<label class="live"><input type="checkbox" id="live" checked> Check as I type</label>
 <span class="spacer"></span>
 <button class="chip" id="example" type="button">Try an example with problems</button></div>
 </div>
