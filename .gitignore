@@ -19,3 +19,9 @@ CLAUDE.local.md
 .coverage
 coverage.xml
 htmlcov/
+
+# Hypothesis example database
+.hypothesis/
+
+# SARIF written by geo-gate check --format sarif
+*.sarif
