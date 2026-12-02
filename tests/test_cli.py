@@ -48,8 +48,9 @@ def test_check_logs_to_db_and_fail_on_warn(tmp_path, root):
     assert cli.main(["check", post, "--db", str(db)]) == 0
     assert db.exists()
     draft = tmp_path / "warn.md"
-    draft.write_text("---\ntitle: Short\ndescription: " + "d" * 100 + "\n---\n\nText.\n",
-                     encoding="utf-8")
+    draft.write_text(
+        "---\ntitle: Short\ndescription: " + "d" * 100 + "\n---\n\nText.\n", encoding="utf-8"
+    )
     assert cli.main(["check", str(draft), "--fail-on", "warn"]) == 1
 
 
@@ -63,11 +64,12 @@ def test_min_score(root, capsys):
 
 def test_min_score_alone_can_fail(tmp_path, capsys):
     draft = tmp_path / "warn.md"
-    draft.write_text("---\ntitle: Short\ndescription: " + "d" * 100 + "\n---\n\nText.\n",
-                     encoding="utf-8")
+    draft.write_text(
+        "---\ntitle: Short\ndescription: " + "d" * 100 + "\n---\n\nText.\n", encoding="utf-8"
+    )
     assert cli.main(["check", str(draft)]) == 0
     assert cli.main(["check", str(draft), "--min-score", "95"]) == 1
-    assert "below --min-score 95" in capsys.readouterr().out
+    assert "below the minimum of 95" in capsys.readouterr().out
 
 
 def test_check_missing_file_and_no_targets(capsys):
