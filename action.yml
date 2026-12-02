@@ -1,0 +1,98 @@
+name: geo-gate content check
+description: >
+  Pre-publish SEO, structured data and AI-search (GEO) checks for Markdown and HTML
+  drafts, with an optional Claude review of risky claims.
+author: Laavanjan Luckkumikanthan
+branding:
+  icon: check-circle
+  color: green
+
+# Usage, in a workflow on pull_request (check out with fetch-depth: 0):
+#
+#   - uses: laavanjan/geo-gate@main
+#     with:
+#       paths: content
+#
+# Findings appear as annotations on the pull request; a failing draft fails the job.
+
+inputs:
+  paths:
+    description: Files or folders to check, separated by spaces.
+    default: content
+  changed-only:
+    description: On pull requests, only check drafts the pull request adds or changes.
+    default: "true"
+  settings:
+    description: Path to a geo-gate.toml (default is the nearest one, or none).
+    default: ""
+  fail-on:
+    description: "\"error\" or \"warn\" (default: from settings, else error)."
+    default: ""
+  min-score:
+    description: Also fail any draft scoring below this (0-100).
+    default: ""
+  claim-review:
+    description: Run the Claude claim review (set ANTHROPIC_API_KEY in env). "true" or "false".
+    default: "false"
+  sarif:
+    description: Also write SARIF to this path, for github/codeql-action/upload-sarif.
+    default: ""
+
+outputs:
+  files:
+    description: Number of drafts checked.
+    value: ${{ steps.find.outputs.count }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+    - name: Find drafts
+      id: find
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        CHANGED_ONLY: ${{ inputs.changed-only }}
+        BASE_REF: ${{ github.base_ref }}
+        LIST: ${{ runner.temp }}/geo-gate-files.txt
+      run: |
+        set -euo pipefail
+        read -r -a roots <<< "$PATHS"
+        if [ "$CHANGED_ONLY" = "true" ] && [ -n "$BASE_REF" ]; then
+          git fetch --no-tags --depth=1 origin "$BASE_REF" 2>/dev/null || true
+          git diff --name-only --diff-filter=AM "origin/$BASE_REF...HEAD" -- "${roots[@]}" \
+            | grep -Ei '\.(md|markdown|html?)$' > "$LIST" || true
+        else
+          printf '%s\n' "${roots[@]}" > "$LIST"
+        fi
+        count=$(grep -c . "$LIST" || true)
+        echo "count=$count" >> "$GITHUB_OUTPUT"
+        echo "geo-gate will check $count path(s)"
+
+    - name: Check drafts
+      if: steps.find.outputs.count != '0'
+      shell: bash
+      env:
+        LIST: ${{ runner.temp }}/geo-gate-files.txt
+        SETTINGS: ${{ inputs.settings }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_SCORE: ${{ inputs.min-score }}
+        CLAIM_REVIEW: ${{ inputs.claim-review }}
+        SARIF: ${{ inputs.sarif }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        mapfile -t files < "$LIST"
+        args=()
+        [ -n "$SETTINGS" ] && args+=(--settings "$SETTINGS")
+        [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
+        [ -n "$MIN_SCORE" ] && args+=(--min-score "$MIN_SCORE")
+        [ "$CLAIM_REVIEW" = "true" ] && args+=(--llm)
+        status=0
+        uvx --python 3.12 --from "$ACTION_PATH" geo-gate check "${args[@]}" "${files[@]}" || status=$?
+        if [ -n "$SARIF" ]; then
+          uvx --python 3.12 --from "$ACTION_PATH" geo-gate check --format sarif --output "$SARIF" \
+            --fail-on error "${args[@]}" "${files[@]}" > /dev/null || true
+        fi
+        exit $status
