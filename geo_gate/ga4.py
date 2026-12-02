@@ -15,15 +15,33 @@ from pathlib import Path
 
 # Session sources that are AI assistants or AI search engines.
 AI_SOURCES = (
-    "chatgpt.com", "chat.openai.com", "openai.com", "perplexity.ai", "claude.ai",
-    "gemini.google.com", "bard.google.com", "copilot.microsoft.com", "you.com", "phind.com",
-    "chat.deepseek.com", "meta.ai", "grok.com", "mistral.ai",
+    "chatgpt.com",
+    "chat.openai.com",
+    "openai.com",
+    "perplexity.ai",
+    "claude.ai",
+    "gemini.google.com",
+    "bard.google.com",
+    "copilot.microsoft.com",
+    "you.com",
+    "phind.com",
+    "chat.deepseek.com",
+    "meta.ai",
+    "grok.com",
+    "mistral.ai",
 )
 
 _COLUMNS = {
     "date": ("date",),
-    "page_path": ("landing page", "landing page + query string", "landingpage",
-                  "landingpageplusquerystring", "page path", "pagepath", "page_path"),
+    "page_path": (
+        "landing page",
+        "landing page + query string",
+        "landingpage",
+        "landingpageplusquerystring",
+        "page path",
+        "pagepath",
+        "page_path",
+    ),
     "source": ("session source", "sessionsource", "source", "session source / medium"),
     "sessions": ("sessions",),
     "engaged_sessions": ("engaged sessions", "engagedsessions", "engaged_sessions"),
@@ -81,7 +99,8 @@ def read_csv(path: str | Path) -> Iterator[dict]:
             "source": (row[mapping["source"]] if mapping["source"] else "(not set)").strip(),
             "sessions": _int(row[mapping["sessions"]]),
             "engaged_sessions": _int(row[mapping["engaged_sessions"]])
-            if mapping["engaged_sessions"] else 0,
+            if mapping["engaged_sessions"]
+            else 0,
             "key_events": _int(row[mapping["key_events"]]) if mapping["key_events"] else 0,
         }
 
@@ -106,16 +125,24 @@ def fetch_api(property_id: str, days: int = 28) -> Iterator[dict]:
     client = BetaAnalyticsDataClient()
     offset, page = 0, 100_000
     while True:
-        response = client.run_report(RunReportRequest(
-            property=f"properties/{property_id}",
-            dimensions=[Dimension(name="date"), Dimension(name="landingPage"),
-                        Dimension(name="sessionSource")],
-            metrics=[Metric(name="sessions"), Metric(name="engagedSessions"),
-                     Metric(name="keyEvents")],
-            date_ranges=[DateRange(start_date=f"{days}daysAgo", end_date="yesterday")],
-            limit=page,
-            offset=offset,
-        ))
+        response = client.run_report(
+            RunReportRequest(
+                property=f"properties/{property_id}",
+                dimensions=[
+                    Dimension(name="date"),
+                    Dimension(name="landingPage"),
+                    Dimension(name="sessionSource"),
+                ],
+                metrics=[
+                    Metric(name="sessions"),
+                    Metric(name="engagedSessions"),
+                    Metric(name="keyEvents"),
+                ],
+                date_ranges=[DateRange(start_date=f"{days}daysAgo", end_date="yesterday")],
+                limit=page,
+                offset=offset,
+            )
+        )
         for row in response.rows:
             d, m = row.dimension_values, row.metric_values
             yield {

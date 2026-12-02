@@ -139,12 +139,14 @@ def analyze(answer: SearchAnswer, entities: list[Entity]) -> Analysis:
             first_seen.append((match.start() if match else len(answer.text) + 1, entity))
     first_seen.sort(key=lambda pair: pair[0])
     for position, (_, entity) in enumerate(first_seen, 1):
-        result.mentions.append({
-            "entity": entity.name,
-            "is_brand": entity.is_brand,
-            "position": position,
-            "cited": any(_owns(d, entity.domains) for d in domains),
-        })
+        result.mentions.append(
+            {
+                "entity": entity.name,
+                "is_brand": entity.is_brand,
+                "position": position,
+                "cited": any(_owns(d, entity.domains) for d in domains),
+            }
+        )
     return result
 
 
@@ -158,8 +160,13 @@ def run_tracker(
     llm = llm or LLM()
     prompts = config.prompts[:limit] if limit else config.prompts
     run_id = store.start_run(llm.model, config.brand.name)
-    totals = {"prompts": len(prompts), "errors": 0, "input_tokens": 0, "output_tokens": 0,
-              "searches": 0}
+    totals = {
+        "prompts": len(prompts),
+        "errors": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "searches": 0,
+    }
 
     def ask(prompt: Prompt) -> tuple[Prompt, SearchAnswer | None, str | None]:
         try:
@@ -180,8 +187,15 @@ def run_tracker(
             totals["output_tokens"] += answer.output_tokens
             totals["searches"] += answer.searches
             found = analyze(answer, config.entities)
-            store.add_answer(run_id, prompt.text, prompt.topic, answer.text, None,
-                             found.mentions, found.citations)
+            store.add_answer(
+                run_id,
+                prompt.text,
+                prompt.topic,
+                answer.text,
+                None,
+                found.mentions,
+                found.citations,
+            )
             log.info("answered: %s (%d mentions)", prompt.text, len(found.mentions))
 
     store.finish_run(run_id, **totals)
