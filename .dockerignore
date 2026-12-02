@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!geo_gate/
+!config/
+**/__pycache__
+**/*.pyc
