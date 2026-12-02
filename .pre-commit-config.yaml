@@ -1,0 +1,43 @@
+# Run the same checks as CI before each commit:
+#   uv run pre-commit install
+# and once over everything:
+#   uv run pre-commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--unsafe]   # CloudFormation's !Ref and !Sub tags: check syntax only
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: \.ps1$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run --no-sync mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      # Dogfood: drafts in content/ must pass geo-gate itself.
+      - id: geo-gate
+        name: geo-gate (content/)
+        entry: uv run --no-sync geo-gate check
+        language: system
+        files: ^content/.*\.(md|markdown|html?)$

@@ -1,0 +1,13 @@
+# Use geo-gate from another repository's .pre-commit-config.yaml:
+#
+#   - repo: https://github.com/laavanjan/geo-gate
+#     rev: v0.2.0
+#     hooks:
+#       - id: geo-gate
+#         files: ^content/
+- id: geo-gate
+  name: geo-gate
+  description: Pre-publish SEO, structured data and AI-search (GEO) checks for drafts.
+  entry: geo-gate check
+  language: python
+  types_or: [markdown, html]
