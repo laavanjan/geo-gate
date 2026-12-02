@@ -51,7 +51,7 @@ def test_markdown_without_front_matter_uses_first_h1():
 
 
 def test_bad_front_matter_raises():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not valid YAML"):
         parse("---\ntitle: [unclosed\n---\nbody")
 
 
@@ -78,13 +78,13 @@ def test_html_parse():
 def test_placeholder_and_decorative_images():
     doc = parse(
         "<html><body>"
-        '<img alt="">'                                  # placeholder: no address at all
-        '<img data-delayed-url="https://x/a.png">'      # lazy-loaded: real address, no alt
-        '<img src="b.png" alt="">'                      # decorative by design
-        '<img src="c.png" role="presentation">'         # decorative by role
-        '<img src="d.png" aria-hidden="true">'          # hidden from screen readers
-        '<img src="e.png" alt="Chart of results">'      # described
-        '<img src="f.png">'                             # missing alt: the real problem
+        '<img alt="">'  # placeholder: no address at all
+        '<img data-delayed-url="https://x/a.png">'  # lazy-loaded: real address, no alt
+        '<img src="b.png" alt="">'  # decorative by design
+        '<img src="c.png" role="presentation">'  # decorative by role
+        '<img src="d.png" aria-hidden="true">'  # hidden from screen readers
+        '<img src="e.png" alt="Chart of results">'  # described
+        '<img src="f.png">'  # missing alt: the real problem
         "</body></html>"
     )
     images = {img.src: img for img in doc.images}
@@ -95,13 +95,14 @@ def test_placeholder_and_decorative_images():
 def test_image_alt_check_ignores_placeholders_and_decorative_images():
     from geo_gate.checks import run_checks
 
-    page = ('<html><body><img><img alt=""><img src="x.png" alt="">'
-            '<img src="y.png"></body></html>')
+    page = '<html><body><img><img alt=""><img src="x.png" alt=""><img src="y.png"></body></html>'
     [finding] = [f for f in run_checks(parse(page)).findings if f.check == "a11y.image_alt"]
     assert finding.message == "1 image(s) have no alt text: y.png"
 
 
 def test_html_icon_links_use_accessible_names():
-    doc = parse('<html><body><a href="/gh" aria-label="GitHub"><svg></svg></a>'
-                '<a href="/x"><img src="x.png" alt="X profile"></a><a href="/e"></a></body></html>')
+    doc = parse(
+        '<html><body><a href="/gh" aria-label="GitHub"><svg></svg></a>'
+        '<a href="/x"><img src="x.png" alt="X profile"></a><a href="/e"></a></body></html>'
+    )
     assert [ln.text for ln in doc.links] == ["GitHub", "X profile", ""]

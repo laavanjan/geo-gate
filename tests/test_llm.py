@@ -52,8 +52,7 @@ def test_no_model_keeps_rule_checks(monkeypatch):
 
 
 def test_refusal_raises():
-    refusal = response([], stop_reason="refusal",
-                       stop_details=SimpleNamespace(category="cyber"))
+    refusal = response([], stop_reason="refusal", stop_details=SimpleNamespace(category="cyber"))
     llm = LLM(client=FakeClient([refusal]))
     with pytest.raises(LLMError, match="declined"):
         llm.json("s", "p", {})
@@ -61,13 +60,20 @@ def test_refusal_raises():
 
 def test_search_answer_collects_citations_and_continues_pause():
     cite = SimpleNamespace(type="web_search_result_location", url="https://h2o.ai/x")
-    first = response([
-        block("server_tool_use", name="web_search"),
-        block("web_search_tool_result",
-              content=[SimpleNamespace(url="https://datarobot.com/a"),
-                       SimpleNamespace(url="https://h2o.ai/x")]),
-        block("text", text="H2O.ai is one option. ", citations=[cite]),
-    ], stop_reason="pause_turn")
+    first = response(
+        [
+            block("server_tool_use", name="web_search"),
+            block(
+                "web_search_tool_result",
+                content=[
+                    SimpleNamespace(url="https://datarobot.com/a"),
+                    SimpleNamespace(url="https://h2o.ai/x"),
+                ],
+            ),
+            block("text", text="H2O.ai is one option. ", citations=[cite]),
+        ],
+        stop_reason="pause_turn",
+    )
     second = response([block("text", text="DataRobot is another.", citations=None)])
     client = FakeClient([first, second])
     answer = LLM(client=client).search_answer("q?", "sys")
@@ -82,10 +88,14 @@ def test_search_answer_collects_citations_and_continues_pause():
 
 
 def test_search_error_result_is_tolerated():
-    reply = response([
-        block("web_search_tool_result", content=SimpleNamespace(error_code="max_uses_exceeded")),
-        block("text", text="Answer."),
-    ])
+    reply = response(
+        [
+            block(
+                "web_search_tool_result", content=SimpleNamespace(error_code="max_uses_exceeded")
+            ),
+            block("text", text="Answer."),
+        ]
+    )
     answer = LLM(client=FakeClient([reply])).search_answer("q", "s")
     assert answer.text == "Answer." and answer.source_urls == []
 
@@ -95,12 +105,27 @@ def test_claim_review_drops_invented_quotes():
     payload = {
         "summary": "Two risky claims.",
         "claims": [
-            {"quote": "We are the fastest platform", "kind": "superlative", "risk": "high",
-             "issue": "Unproven", "suggestion": "Cite a benchmark"},
-            {"quote": "Revenue grew 300%", "kind": "statistic", "risk": "medium",
-             "issue": "No source", "suggestion": "Link the report"},
-            {"quote": "Trusted by NASA", "kind": "customer_result", "risk": "high",
-             "issue": "x", "suggestion": "y"},
+            {
+                "quote": "We are the fastest platform",
+                "kind": "superlative",
+                "risk": "high",
+                "issue": "Unproven",
+                "suggestion": "Cite a benchmark",
+            },
+            {
+                "quote": "Revenue grew 300%",
+                "kind": "statistic",
+                "risk": "medium",
+                "issue": "No source",
+                "suggestion": "Link the report",
+            },
+            {
+                "quote": "Trusted by NASA",
+                "kind": "customer_result",
+                "risk": "high",
+                "issue": "x",
+                "suggestion": "y",
+            },
         ],
     }
     llm = LLM(client=FakeClient([response([block("text", text=json.dumps(payload))])]))
