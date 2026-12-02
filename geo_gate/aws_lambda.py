@@ -1,7 +1,9 @@
 """AWS Lambda entry points.
 
-* ``api_handler``: Lambda function URL. Public ``GET /``, ``/report``, ``/report.json``
-  and ``/health``; token-protected ``POST /check`` and ``POST /track``.
+* ``api_handler``: the Lambda function URL. It turns the event into an ``api.Request``,
+  lets ``api.App`` answer it, and turns the ``api.Response`` back into the shape the
+  function URL expects. ``S3Backend`` supplies the token (SSM), the report (S3) and the
+  tracker trigger (an async Lambda invoke).
 * ``tracker_handler``: runs weekly from EventBridge. Imports any GA4 CSVs dropped
   in ``s3://<bucket>/ga4/``, runs the visibility tracker, rebuilds the report and
   writes the SQLite file back to S3 with a conditional put so two runs never
@@ -11,16 +13,23 @@
 from __future__ import annotations
 
 import base64
-import hmac
+import binascii
 import json
 import logging
 import os
 import tempfile
+import uuid
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 import boto3
 from botocore.exceptions import ClientError
+
+from .api import MAX_BODY, PUBLIC_MAX_BODY, App, Request
+
+if TYPE_CHECKING:
+    from .store import Store
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -33,8 +42,8 @@ GA4_PREFIX = os.environ.get("GA4_PREFIX", "ga4/")
 KEY_PARAM = os.environ.get("ANTHROPIC_KEY_PARAM", "/geo-gate/anthropic-api-key")
 TOKEN_PARAM = os.environ.get("API_TOKEN_PARAM", "/geo-gate/api-token")
 TRACKER_FUNCTION = os.environ.get("TRACKER_FUNCTION", "")
-MAX_BODY = 1_000_000
-PUBLIC_MAX_BODY = 200_000
+
+__all__ = ["MAX_BODY", "PUBLIC_MAX_BODY", "S3Backend", "api_handler", "tracker_handler"]
 
 _s3 = boto3.client("s3")
 _secrets: dict[str, str] = {}
@@ -65,31 +74,6 @@ def _load_api_key() -> None:
         os.environ["ANTHROPIC_API_KEY"] = _secret(KEY_PARAM)
 
 
-def _response(
-    status: int, body: Any, content_type: str = "application/json", csp: str | None = None
-) -> dict:
-    text = body if isinstance(body, str) else json.dumps(body, default=str)
-    headers = {
-        "content-type": content_type,
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-        "referrer-policy": "no-referrer",
-    }
-    if csp:
-        headers["content-security-policy"] = csp
-    return {"statusCode": status, "headers": headers, "body": text}
-
-
-def _authorized(headers: dict[str, str]) -> bool:
-    supplied = headers.get("x-api-key") or ""
-    auth = headers.get("authorization", "")
-    if auth.lower().startswith("bearer "):
-        supplied = auth[7:].strip()
-    if not supplied:
-        return False
-    return hmac.compare_digest(supplied.encode(), _secret(TOKEN_PARAM).encode())
-
-
 def _get_object(key: str) -> tuple[bytes, str] | None:
     try:
         obj = _s3.get_object(Bucket=BUCKET, Key=key)
@@ -103,88 +87,61 @@ def _get_object(key: str) -> tuple[bytes, str] | None:
 # --------------------------------------------------------------------------- API
 
 
-def api_handler(event: dict, context: Any) -> dict:
-    http = event.get("requestContext", {}).get("http", {})
-    method = http.get("method", "GET").upper()
-    path = (event.get("rawPath") or "/").rstrip("/") or "/"
-    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
-    try:
-        if method == "GET" and path == "/health":
-            return _response(200, {"ok": True})
-        if method == "GET" and path == "/":
-            from .web import CSP, PAGE
+class S3Backend:
+    """The API's view of the AWS deployment. Looks names up at call time, so tests can
+    replace the module-level helpers."""
 
-            return _response(200, PAGE, "text/html; charset=utf-8", csp=CSP)
-        if method == "POST" and path == "/api/try":
-            return _check(event, public=True)
-        if method == "GET" and path == "/report":
-            # Render from the stored data, so a redesign shows up on the next deploy
-            # instead of after the next weekly run.
-            data = _get_object(REPORT_PREFIX + "latest.json")
-            if data:
-                from .report import REPORT_CSP, to_html
+    def api_token(self) -> str | None:
+        return _secret(TOKEN_PARAM)
 
-                page = to_html(json.loads(data[0]))
-                return _response(200, page, "text/html; charset=utf-8", csp=REPORT_CSP)
-            found = _get_object(REPORT_PREFIX + "latest.html")
-            if not found:
-                return _response(404, "<p>No report yet. The first weekly run creates it.</p>",
-                                 "text/html; charset=utf-8")
-            return _response(200, found[0].decode("utf-8"), "text/html; charset=utf-8")
-        if method == "GET" and path == "/report.json":
-            found = _get_object(REPORT_PREFIX + "latest.json")
-            return _response(200, found[0].decode("utf-8")) if found else \
-                _response(404, {"error": "No report yet."})
-        if method == "POST" and path in ("/check", "/track"):
-            if not _authorized(headers):
-                return _response(401, {"error": "Missing or wrong API token."})
-            if path == "/track":
-                boto3.client("lambda").invoke(FunctionName=TRACKER_FUNCTION,
-                                              InvocationType="Event", Payload=b"{}")
-                return _response(202, {"status": "Tracker run started; the report updates "
-                                                 "when it finishes (about 2-5 minutes)."})
-            return _check(event)
-        return _response(404, {"error": f"No route for {method} {path}."})
-    except Exception:  # noqa: BLE001 - never leak internals to the caller
-        log.exception("request failed")
-        return _response(500, {"error": "Internal error; see CloudWatch logs."})
+    def report(self) -> dict[str, Any] | None:
+        found = _get_object(REPORT_PREFIX + "latest.json")
+        if not found:
+            return None
+        data: dict[str, Any] = json.loads(found[0])
+        return data
 
+    def report_html(self) -> str | None:
+        found = _get_object(REPORT_PREFIX + "latest.html")
+        return found[0].decode("utf-8") if found else None
 
-def _check(event: dict, public: bool = False) -> dict:
-    """Run a check. ``public`` is the open demo: rule checks only, smaller bodies."""
-    from .fetch import FetchError
-    from .service import check_content
+    def start_tracker(self) -> None:
+        boto3.client("lambda").invoke(
+            FunctionName=TRACKER_FUNCTION, InvocationType="Event", Payload=b"{}"
+        )
 
-    limit = PUBLIC_MAX_BODY if public else MAX_BODY
-    raw = event.get("body") or ""
-    if event.get("isBase64Encoded"):
-        raw = base64.b64decode(raw).decode("utf-8", errors="replace")
-    if len(raw) > limit:
-        return _response(413, {"error": f"Body is larger than {limit // 1000} KB."})
-    try:
-        body = json.loads(raw or "{}")
-    except json.JSONDecodeError:
-        return _response(400, {"error": "Body must be JSON."})
-    if not isinstance(body, dict):
-        return _response(400, {"error": "Body must be a JSON object."})
-    # The open demo never calls a model, so it cannot run up a bill.
-    use_llm = bool(body.get("review_claims")) and not public
-    if use_llm:
+    def enable_model(self) -> None:
         _load_api_key()
-    try:
-        result = check_content(content=body.get("content"), url=body.get("url"),
-                               fmt=body.get("format"), use_llm=use_llm)
-    except FetchError as exc:
-        return _response(422, {"error": str(exc)})
-    except ValueError as exc:
-        return _response(400, {"error": str(exc)})
-    return _response(200, result)
+
+
+def _to_request(event: dict[str, Any], context: Any) -> Request:
+    http = event.get("requestContext", {}).get("http", {})
+    raw = event.get("body") or ""
+    body = raw.encode("utf-8")
+    if event.get("isBase64Encoded"):
+        try:
+            body = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            body = b"\x00"  # not base64: the app answers 400 "Body must be JSON."
+    request_id = getattr(context, "aws_request_id", None) or uuid.uuid4().hex
+    return Request(
+        method=http.get("method", "GET"),
+        path=event.get("rawPath") or "/",
+        headers={k.lower(): v for k, v in (event.get("headers") or {}).items()},
+        body=body,
+        request_id=request_id,
+    )
+
+
+def api_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    response = App(S3Backend()).handle(_to_request(event, context))
+    return {"statusCode": response.status, "headers": response.headers, "body": response.body}
 
 
 # --------------------------------------------------------------------------- tracker
 
 
-def tracker_handler(event: dict, context: Any) -> dict:
+def tracker_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     from . import ga4
     from .llm import model_enabled
     from .report import build_report, to_html, to_markdown
@@ -228,27 +185,81 @@ def tracker_handler(event: dict, context: Any) -> dict:
         _s3.put_object(**put)
     except ClientError as exc:
         if exc.response["Error"]["Code"] in ("PreconditionFailed", "ConditionalRequestConflict"):
-            raise RuntimeError("The database changed during this run; not overwriting it.") \
-                from exc
+            raise RuntimeError("The database changed during this run; not overwriting it.") from exc
         raise
 
-    _s3.put_object(Bucket=BUCKET, Key=REPORT_PREFIX + "latest.html", Body=to_html(data).encode(),
-                   ContentType="text/html; charset=utf-8")
-    _s3.put_object(Bucket=BUCKET, Key=REPORT_PREFIX + "latest.md",
-                   Body=to_markdown(data).encode(), ContentType="text/markdown; charset=utf-8")
-    _s3.put_object(Bucket=BUCKET, Key=REPORT_PREFIX + "latest.json",
-                   Body=json.dumps(data, default=str).encode(), ContentType="application/json")
+    _s3.put_object(
+        Bucket=BUCKET,
+        Key=REPORT_PREFIX + "latest.html",
+        Body=to_html(data).encode(),
+        ContentType="text/html; charset=utf-8",
+    )
+    _s3.put_object(
+        Bucket=BUCKET,
+        Key=REPORT_PREFIX + "latest.md",
+        Body=to_markdown(data).encode(),
+        ContentType="text/markdown; charset=utf-8",
+    )
+    _s3.put_object(
+        Bucket=BUCKET,
+        Key=REPORT_PREFIX + "latest.json",
+        Body=json.dumps(data, default=str).encode(),
+        ContentType="application/json",
+    )
     if run_id is not None:
-        _s3.put_object(Bucket=BUCKET, Key=f"{REPORT_PREFIX}{data['generated']}-run{run_id}.md",
-                       Body=to_markdown(data).encode(),
-                       ContentType="text/markdown; charset=utf-8")
-    summary = {"run_id": run_id, "ga4_rows_imported": imported,
-               "brand_rate": (data["visibility"] or {}).get("brand_rate")}
+        _s3.put_object(
+            Bucket=BUCKET,
+            Key=f"{REPORT_PREFIX}{data['generated']}-run{run_id}.md",
+            Body=to_markdown(data).encode(),
+            ContentType="text/markdown; charset=utf-8",
+        )
+    summary = {
+        "run_id": run_id,
+        "ga4_rows_imported": imported,
+        "brand_rate": (data["visibility"] or {}).get("brand_rate"),
+    }
     log.info("tracker finished: %s", summary)
+    _emit_metrics(data)
     return summary
 
 
-def _import_ga4(store, ga4) -> int:
+def _emit_metrics(data: dict[str, Any]) -> None:
+    """Publish the run's headline numbers as CloudWatch metrics (namespace ``geo-gate``).
+
+    Uses the Embedded Metric Format: one JSON line on stdout, which CloudWatch Logs turns
+    into metrics. No SDK call, no extra IAM permission, nothing to batch or retry.
+    """
+    import time
+
+    v = data.get("visibility")
+    if not v:
+        return
+    run = v["run"]
+    values = {
+        "BrandMentionRate": (v["brand_rate"], "Percent"),
+        "BrandCitations": (v["brand_cited"], "Count"),
+        "AnswersCollected": (v["answered"], "Count"),
+        "PromptErrors": (run.get("errors") or 0, "Count"),
+        "RunCostUSD": (v["cost_usd"], "None"),
+    }
+    line = {
+        "_aws": {
+            "Timestamp": int(time.time() * 1000),
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": "geo-gate",
+                    "Dimensions": [["Brand"]],
+                    "Metrics": [{"Name": k, "Unit": unit} for k, (_, unit) in values.items()],
+                }
+            ],
+        },
+        "Brand": v["brand"],
+        **{k: value for k, (value, _) in values.items()},
+    }
+    print(json.dumps(line), flush=True)  # noqa: T201 - EMF is read from stdout
+
+
+def _import_ga4(store: Store, ga4: ModuleType) -> int:
     """Load GA4 CSVs uploaded to ga4/ and move them to ga4/imported/."""
     total = 0
     listing = _s3.list_objects_v2(Bucket=BUCKET, Prefix=GA4_PREFIX)
@@ -265,7 +276,7 @@ def _import_ga4(store, ga4) -> int:
             continue
         finally:
             os.unlink(tmp.name)
-        dest = GA4_PREFIX + "imported/" + key[len(GA4_PREFIX):]
+        dest = GA4_PREFIX + "imported/" + key[len(GA4_PREFIX) :]
         _s3.copy_object(Bucket=BUCKET, Key=dest, CopySource={"Bucket": BUCKET, "Key": key})
         _s3.delete_object(Bucket=BUCKET, Key=key)
         log.info("imported %s", key)
