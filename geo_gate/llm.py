@@ -91,8 +91,11 @@ class LLM:
                 **kwargs,
             )
         except anthropic.AuthenticationError as exc:
-            hint = ("AWS credentials or ANTHROPIC_AWS_WORKSPACE_ID" if provider() == "aws"
-                    else "ANTHROPIC_API_KEY")
+            hint = (
+                "AWS credentials or ANTHROPIC_AWS_WORKSPACE_ID"
+                if provider() == "aws"
+                else "ANTHROPIC_API_KEY"
+            )
             raise LLMError(f"Claude rejected the credentials; check {hint}.") from exc
         except anthropic.PermissionDeniedError as exc:
             raise LLMError(
@@ -134,9 +137,12 @@ class LLM:
         self._check_stop(response)
         text = next((b.text for b in response.content if b.type == "text"), "")
         try:
-            return json.loads(text)
+            data = json.loads(text)
         except json.JSONDecodeError as exc:
             raise LLMError("The model returned text that is not valid JSON.") from exc
+        if not isinstance(data, dict):
+            raise LLMError("The model returned JSON that is not an object.")
+        return data
 
     def search_answer(
         self,

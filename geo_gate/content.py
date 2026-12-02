@@ -112,7 +112,7 @@ def parse_markdown(source: str) -> Document:
         if not isinstance(loaded, dict):
             raise ValueError("Front matter must be a YAML mapping (key: value pairs).")
         doc.front_matter = loaded
-        body = body[match.end():]
+        body = body[match.end() :]
 
     fm = doc.front_matter
     doc.description = str(fm.get("description") or fm.get("meta_description") or "").strip()
@@ -172,7 +172,7 @@ def parse_markdown(source: str) -> Document:
 
 
 class _PageParser(HTMLParser):
-    _SKIP = {"script", "style", "noscript", "template", "svg"}
+    _SKIP = frozenset({"script", "style", "noscript", "template", "svg"})
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
