@@ -1,12 +1,17 @@
-"""One entry point for checking content, shared by the CLI, MCP server and Lambda API."""
+"""One entry point for checking content, shared by the CLI, MCP server and HTTP API."""
 
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING, Any
 
-from .checks import Report, run_checks
+from .checks import Report, apply_settings, run_checks
+from .config import DEFAULT, Settings
 from .content import parse
 from .fetch import fetch
+
+if TYPE_CHECKING:
+    from .llm import LLM
 
 log = logging.getLogger(__name__)
 
@@ -16,8 +21,9 @@ def check_content(
     url: str | None = None,
     fmt: str | None = None,
     use_llm: bool = False,
-    llm=None,
-) -> dict:
+    llm: LLM | None = None,
+    settings: Settings = DEFAULT,
+) -> dict[str, Any]:
     """Check a draft (``content``) or a live page (``url``) and return a JSON-ready report."""
     if bool(content) == bool(url):
         raise ValueError("Pass exactly one of 'content' or 'url'.")
@@ -25,7 +31,7 @@ def check_content(
         content = fetch(url)
         fmt = "html"
     doc = parse(content or "", fmt)
-    report: Report = run_checks(doc)
+    report: Report = run_checks(doc, settings)
     summary = ""
     llm_error = None
     if use_llm:
@@ -34,9 +40,11 @@ def check_content(
 
         try:
             claim_findings, summary = review_claims(doc, llm)
-            report.findings.extend(claim_findings)
-            order = {"error": 0, "warn": 1, "info": 2}
-            report.findings.sort(key=lambda f: order[f.severity])
+            kept, dropped = apply_settings(
+                report.findings + claim_findings, settings, report.ignored
+            )
+            report.findings = kept
+            report.suppressed += dropped
         except (LLMError, ValueError) as exc:
             # The rule checks still stand; report the reviewer failure next to them.
             log.warning("claim review failed: %s", exc)
