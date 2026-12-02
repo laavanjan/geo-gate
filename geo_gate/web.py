@@ -6,7 +6,8 @@ renders the findings in the browser. Every value from the server is written with
 allows exactly this page's inline script and style by hash.
 
 One search-style box takes either a URL or a whole draft; the page works out which.
-A check of a URL can be shared: ``/?url=https://example.com/`` runs it on load.
+A check of a URL can be shared: ``/?url=https://example.com/`` runs it on load, and
+``/?example`` runs the sample draft with problems.
 """
 
 from __future__ import annotations
@@ -655,8 +656,10 @@ async function run(options = {}) {
 }
 
 syncMode();
-const shared = new URLSearchParams(location.search).get("url");
+const params = new URLSearchParams(location.search);
+const shared = params.get("url");
 if (shared) { fill(shared); run(); }
+else if (params.has("example")) { fill($("example-text").content.textContent); run(); }
 """
 
 
@@ -682,15 +685,15 @@ _ICONS = {
     "check": '<path d="m5 12 5 5 9-10"/>',
     "target": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
     "braces": '<path d="M8 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1'
-              'M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/>',
+    'M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/>',
     "spark": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'
-             '<path d="M19 17v4M17 19h4"/>',
+    '<path d="M19 17v4M17 19h4"/>',
     "link": '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/>'
-            '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     "eye": '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>'
-           '<circle cx="12" cy="12" r="3"/>',
+    '<circle cx="12" cy="12" r="3"/>',
     "doc": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>'
-           '<path d="M14 3v5h5M9 13h6M9 17h4"/>',
+    '<path d="M14 3v5h5M9 13h6M9 17h4"/>',
 }
 
 
@@ -699,8 +702,10 @@ def _icon(name: str, attr: str = "") -> str:
 
 
 def _feature(icon: str, title: str, text: str, extra: str = "") -> str:
-    return (f'<div class="tile feat{extra}"><span class="ic">{_icon(icon)}</span>'
-            f"<h3>{title}</h3><p>{text}</p></div>")
+    return (
+        f'<div class="tile feat{extra}"><span class="ic">{_icon(icon)}</span>'
+        f"<h3>{title}</h3><p>{text}</p></div>"
+    )
 
 
 PAGE = f"""<!doctype html>
@@ -755,17 +760,32 @@ Check</button>
 <p>About 30 rules in six areas. Errors block publishing; warnings and tips are worth a
 look.</p>
 <div class="fgrid">
-{_feature("spark", "AI search", "An answer-first opening, question headings, and statistics "
-          "that cite a source, so assistants can quote you.", " hl")}
-{_feature("search", "Search basics", "Title and description length, one H1, heading order, "
-          "slug and canonical URL.")}
-{_feature("braces", "Structured data", "Valid schema.org JSON-LD with the fields Article and "
-          "FAQ pages need.")}
+{
+    _feature(
+        "spark",
+        "AI search",
+        "An answer-first opening, question headings, and statistics "
+        "that cite a source, so assistants can quote you.",
+        " hl",
+    )
+}
+{
+    _feature(
+        "search",
+        "Search basics",
+        "Title and description length, one H1, heading order, slug and canonical URL.",
+    )
+}
+{
+    _feature(
+        "braces",
+        "Structured data",
+        "Valid schema.org JSON-LD with the fields Article and FAQ pages need.",
+    )
+}
 {_feature("link", "Links", "Empty, vague or http links, and pages with no internal links.")}
-{_feature("eye", "Accessibility", "Images without alt text, with decorative images left "
-          "alone.")}
-{_feature("doc", "Content", "Thin pages and leftover placeholders such as TODO or lorem "
-          "ipsum.")}
+{_feature("eye", "Accessibility", "Images without alt text, with decorative images left alone.")}
+{_feature("doc", "Content", "Thin pages and leftover placeholders such as TODO or lorem ipsum.")}
 </div>
 </section>
 
