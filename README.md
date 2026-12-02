@@ -1,6 +1,11 @@
 # geo-gate
 
 [![CI](https://github.com/laavanjan/geo-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/laavanjan/geo-gate/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/laavanjan/geo-gate/actions/workflows/codeql.yml/badge.svg)](https://github.com/laavanjan/geo-gate/actions/workflows/codeql.yml)
+![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
+![Coverage 90%+](https://img.shields.io/badge/coverage-90%25%2B%20enforced-brightgreen)
+![Types: mypy](https://img.shields.io/badge/types-mypy-informational)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Pre-publish content checks and AI-search visibility tracking for a B2B marketing team.**
@@ -15,6 +20,13 @@
    reports how often your company gets mentioned compared with competitors.
 
 **Try it:** [paste a draft or check any page](https://ygqimgbiftdv65gdxfbuus6oja0qclnr.lambda-url.us-east-1.on.aws/)
+· [see a draft with problems](https://ygqimgbiftdv65gdxfbuus6oja0qclnr.lambda-url.us-east-1.on.aws/?example)
+· [weekly report](https://ygqimgbiftdv65gdxfbuus6oja0qclnr.lambda-url.us-east-1.on.aws/report)
+
+<p align="center">
+  <img src="docs/img/try-it.png" width="49%" alt="The Try-it page scoring a draft with problems: 0 out of 100, five errors and eight warnings, grouped by area">
+  <img src="docs/img/report.png" width="49%" alt="The weekly report: visits from AI assistants, their share of all traffic, and a per-day chart">
+</p>
 
 Marketing teams publish blogs, press releases and case studies every week. Two questions
 come up every time:
@@ -25,11 +37,24 @@ come up every time:
    are the best platforms for building AI agents on private data?", is our brand in the
    answer, and is our site cited?
 
-geo-gate answers both, from the command line, from a GitHub pull request, from any MCP
-client such as Claude Code or Claude Desktop, and from a small API on AWS that rebuilds a
-report every week.
+geo-gate answers both: from the command line, a GitHub pull request check, a pre-commit
+hook, any MCP client such as Claude Code, a Docker container, and a small API on AWS that
+rebuilds a report every week.
 
-**Before publishing**: the Try-it page, the CLI, a GitHub pull request check or an MCP client.
+## Engineering highlights
+
+| | |
+|---|---|
+| **One app, three runtimes** | The HTTP API is a framework-free `App` behind a small `Backend` protocol. The same routes run on AWS Lambda (S3 + SSM), in Docker, and on a laptop (`geo-gate serve`, SQLite), and are tested once. |
+| **LLM features built to be trusted** | Claude returns schema-validated JSON; quotes it did not take from the draft are dropped; a labelled **eval set** measures precision, recall and F1 so prompt or model changes are judged by numbers. |
+| **Security** | SSRF-safe fetcher with **DNS-rebinding protection** (connects to the IP it checked), constant-time token check, hash-based CSP, request-size limits, non-root container, OIDC deploys with no stored keys, SHA-pinned actions, CodeQL. See [SECURITY.md](SECURITY.md). |
+| **Quality gates** | mypy (`disallow_untyped_defs`), Ruff with bandit rules, **94% branch coverage** enforced at 90%, **Hypothesis** property tests on the parser, tests that keep the README, OpenAPI spec and rule registry in sync with the code. |
+| **Built for teams** | Per-project settings (`geo-gate.toml`), inline ignore comments, **SARIF** for GitHub code scanning, a reusable **GitHub Action**, a **pre-commit** hook, an **MCP** server. |
+| **Operable** | Request ids on every response, one structured log line per request, CloudWatch alarms, custom metrics via the Embedded Metric Format, versioned **SQLite migrations**, conditional S3 writes so two runs never overwrite each other. |
+
+## How it works
+
+**Before publishing**: the Try-it page, the CLI, a pull request check or an MCP client.
 
 ```mermaid
 flowchart LR
@@ -52,24 +77,57 @@ flowchart LR
     class E,F,G,H,I track
 ```
 
+**Code structure**: every entry point goes through one service function, and the HTTP API
+goes through one app.
+
+```mermaid
+flowchart TB
+    subgraph Entry["Entry points"]
+        CLI["CLI<br/>geo-gate check"]
+        MCP["MCP server"]
+        GHA["GitHub Action<br/>pre-commit"]
+        HTTP["HTTP App<br/>api.py"]
+    end
+    subgraph Adapters["HTTP adapters"]
+        LAM["Lambda<br/>S3, SSM"]
+        SRV["geo-gate serve<br/>Docker, SQLite"]
+    end
+    LAM --> HTTP
+    SRV --> HTTP
+    CLI --> SVC
+    MCP --> SVC
+    GHA --> CLI
+    HTTP --> SVC["service.check_content"]
+    SVC --> FETCH["fetch.py<br/>SSRF guard"]
+    SVC --> PARSE["content.py<br/>Markdown, HTML"]
+    SVC --> CHECKS["checks.py<br/>rules.py, config.py"]
+    SVC --> CLAIMS["claims.py<br/>Claude"]
+    classDef box fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+    class CLI,MCP,GHA,HTTP,LAM,SRV,SVC,FETCH,PARSE,CHECKS,CLAIMS box
+```
+
 ## What it does
 
 | Part | What | Where |
 |---|---|---|
-| Rule checks | Title/description length, one H1, heading order, slug and canonical URL, thin content, placeholders, link hygiene, image alt text, JSON-LD validity and required Article fields, answer-first opening, question headings, statistics without sources | [`geo_gate/checks.py`](geo_gate/checks.py) |
-| Claim review | Claude flags statistics, superlatives, comparisons and compliance claims that need a source or softer wording; quotes it did not find in the draft are dropped | [`geo_gate/claims.py`](geo_gate/claims.py) |
-| Visibility tracker | Asks each buyer question with the web search tool, records which companies are named, in what order, and which domains are cited | [`geo_gate/visibility.py`](geo_gate/visibility.py), [`config/tracker.yaml`](config/tracker.yaml) |
-| GA4 | Imports a GA4 CSV export or pulls from the GA4 Data API; separates sessions from AI assistants (chatgpt.com, perplexity.ai, claude.ai, …) | [`geo_gate/ga4.py`](geo_gate/ga4.py) |
-| Report | SQL over SQLite: share of voice with change vs last run, by-topic rates, "competitors named, we were not" gaps, most-cited domains, AI-referred traffic and landing pages, run cost | [`geo_gate/report.py`](geo_gate/report.py) |
-| MCP server | `check_draft`, `check_file`, `check_url`, `weekly_report`, `visibility_gaps` | [`geo_gate/mcp_server.py`](geo_gate/mcp_server.py) |
-| CI/CD | Lint, tests and a Lambda bundle build on every push; the content gate blocks PRs whose drafts fail; `main` deploys to AWS after CI passes | [`.github/workflows/`](.github/workflows/) |
-| AWS | Two Lambdas, S3, EventBridge, SSM, CloudWatch alarms | [`infra/template.yaml`](infra/template.yaml) |
+| Rule checks | Title/description length, one H1, heading order, slug and canonical URL, thin content, placeholders, link hygiene, image alt text, JSON-LD validity and required Article fields, answer-first opening, question headings, statistics without sources | [`checks.py`](geo_gate/checks.py), [`rules.py`](geo_gate/rules.py) |
+| Settings | Turn rules off, change severities and limits per project; ignore rules in one draft with a comment | [`config.py`](geo_gate/config.py) |
+| Claim review | Claude flags statistics, superlatives, comparisons and compliance claims that need a source or softer wording; quotes it did not find in the draft are dropped | [`claims.py`](geo_gate/claims.py) |
+| Evals | Labelled drafts; precision, recall, F1, kind accuracy and risk agreement for the claim review | [`evaluation.py`](geo_gate/evaluation.py), [`evals/`](evals/claims.yaml) |
+| Visibility tracker | Asks each buyer question with the web search tool, records which companies are named, in what order, and which domains are cited | [`visibility.py`](geo_gate/visibility.py), [`config/tracker.yaml`](config/tracker.yaml) |
+| GA4 | Imports a GA4 CSV export or pulls from the GA4 Data API; separates sessions from AI assistants (chatgpt.com, perplexity.ai, claude.ai, …) | [`ga4.py`](geo_gate/ga4.py) |
+| Report | SQL over SQLite: share of voice with change vs last run, by-topic rates, "competitors named, we were not" gaps, most-cited domains, AI-referred traffic and landing pages, run cost | [`report.py`](geo_gate/report.py) |
+| HTTP API | Try-it page, report, token-protected check and tracker routes, OpenAPI document | [`api.py`](geo_gate/api.py), [`server.py`](geo_gate/server.py) |
+| Integrations | MCP server, GitHub Action, pre-commit hook, SARIF output | [`mcp_server.py`](geo_gate/mcp_server.py), [`action.yml`](action.yml), [`sarif.py`](geo_gate/sarif.py) |
+| CI/CD | Lint, types, tests on 3 Pythons, package and Docker builds, CodeQL, dependency review; `main` deploys to AWS after CI passes; tags publish a release and a container image | [`.github/workflows/`](.github/workflows/) |
+| AWS | Two Lambdas, S3, EventBridge, SSM, CloudWatch alarms and metrics | [`infra/template.yaml`](infra/template.yaml) |
 
 ## The rules
 
 Each finding is an **error** (blocks publishing), a **warning** or a **tip**. The score
 starts at 100 and loses 15 per error and 5 per warning; tips cost nothing. A page passes
-when it has no errors.
+when it has no errors. `geo-gate rules` prints this list; every limit below can be changed
+in [settings](#settings).
 
 | Area | Check | Severity | Rule |
 |---|---|---|---|
@@ -79,7 +137,7 @@ when it has no errors.
 | | `seo.description_length` | warning | Description is 70-160 characters |
 | | `seo.h1` | error | Exactly one H1 (in Markdown, the front-matter title counts as the H1) |
 | | `seo.heading_order` | warning | Headings don't skip levels (H2 then H4) |
-| | `seo.slug`, `seo.slug_length` | warning | Slug is lowercase-with-hyphens and under 75 characters |
+| | `seo.slug`, `seo.slug_length` | warning | Slug is lowercase-with-hyphens and 75 characters or fewer |
 | | `seo.canonical` | warning | HTML pages have a full https canonical URL |
 | Content | `content.length` | warning | At least 300 words |
 | | `content.placeholder` | error | No TODO, TBD, FIXME, lorem ipsum, `[link]` or similar left in |
@@ -98,14 +156,17 @@ when it has no errors.
 | AI search (GEO) | `geo.unsourced_stats` | warning | Paragraphs with statistics (%, "10x", "3 times") link to a source |
 | | `geo.answer_first` | tip | The opening paragraph is 80 words or fewer, so it can be quoted as an answer |
 | | `geo.question_headings` | tip | With 3+ sub-headings, at least one is phrased as a question |
-| Claims (Claude, optional) | `claims.*` | error / warning / tip | Statistics, superlatives, comparisons, customer results and compliance claims, rated high / medium / low risk |
+| Claims (Claude, optional) | `claims.*` | error / warning / tip | Statistics, superlatives, comparisons, customer results, capabilities and compliance claims, rated high / medium / low risk |
+| Settings | `suppress.unknown` | warning | A `geo-gate-ignore` comment names a rule that does not exist (a typo) |
 
 ## Quick start
 
 ```powershell
 uv venv; uv pip install -e ".[dev,mcp,aws]"
-uv run geo-gate check content/sovereign-ai-guide.md       # passes, 100/100
+uv run geo-gate check content/                            # every draft in a folder: passes, 100/100
 uv run geo-gate check examples/bad-draft.md               # fails with 5 errors, exit code 1
+uv run geo-gate rules                                     # every rule and its severity
+uv run geo-gate serve                                     # Try-it page and API on http://127.0.0.1:8000
 ```
 
 With an Anthropic API key (`$env:ANTHROPIC_API_KEY = "..."`):
@@ -115,12 +176,112 @@ uv run geo-gate check examples/bad-draft.md --llm         # adds the claim revie
 uv run geo-gate track --limit 3                           # 3 questions, a few cents
 uv run geo-gate import-ga4 examples/ga4-sample.csv        # synthetic sample data
 uv run geo-gate report --format html --out build/report.html
+uv run geo-gate eval                                      # score the claim review
 ```
 
-`--json` prints machine-readable results; `--fail-on warn` makes warnings block too, and
-`--min-score 85` fails any page scoring below 85. In GitHub Actions, findings appear as
-inline annotations on the pull request. If the `geo-gate` script is not on PATH, use
-`python -m geo_gate` instead.
+`--format json` prints machine-readable results and `--format sarif -o geo.sarif` writes
+SARIF; `--fail-on warn` makes warnings block too, and `--min-score 85` fails any page
+scoring below 85. In GitHub Actions, findings appear as inline annotations on the pull
+request. If the `geo-gate` script is not on PATH, use `python -m geo_gate` instead.
+
+## Settings
+
+Put a `geo-gate.toml` next to your drafts (or a `[tool.geo-gate]` table in
+`pyproject.toml`); geo-gate finds the nearest one above the current folder. Every key is
+optional:
+
+```toml
+ignore = ["geo.question_headings"]   # rule ids, or whole areas: "geo", "claims"
+fail-on = "error"                    # or "warn"
+min-score = 85
+
+[severity]                           # error, warn, info, or off
+"seo.title_length" = "error"
+"links.no_internal" = "off"
+
+[limits]
+title-length = [30, 60]
+description-length = [70, 160]
+min-words = 300                      # e.g. 150 for press releases
+answer-first-words = 80
+slug-length = 75
+```
+
+Unknown keys, rule ids and severities are errors, so a typo never silently turns a rule
+off. Command-line flags win over the file.
+
+To opt one draft out of a rule, add a comment anywhere in it:
+
+```markdown
+<!-- geo-gate-ignore: content.length, geo.answer_first -->
+```
+
+Ignored findings are counted in the result's `suppressed` field, so they stay visible.
+
+## Use it in your repository
+
+**GitHub Action.** Check the drafts a pull request changes, with findings as inline
+annotations:
+
+```yaml
+on: pull_request
+jobs:
+  content:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: laavanjan/geo-gate@main
+        with:
+          paths: content            # files or folders
+          min-score: 80             # optional
+          sarif: geo-gate.sarif     # optional: then upload it to code scanning
+```
+
+This repository's own [content gate](.github/workflows/content-gate.yml) uses the action the
+same way.
+
+**pre-commit.**
+
+```yaml
+- repo: https://github.com/laavanjan/geo-gate
+  rev: v0.2.0
+  hooks:
+    - id: geo-gate
+      files: ^content/
+```
+
+## Run it as a service
+
+```powershell
+uv run geo-gate serve --port 8000            # http://127.0.0.1:8000
+docker build -t geo-gate .
+docker run --rm -p 8000:8000 -v geo-gate-data:/data geo-gate
+```
+
+The container runs as a non-root user with a health check, keeps its SQLite database in the
+`/data` volume, and starts with model features off. Pass `-e GEO_GATE_API_TOKEN=...` to turn
+on the token routes, and `-e ANTHROPIC_API_KEY=... -e GEO_GATE_PROVIDER=anthropic` for the
+claim review and tracker. Tagged releases publish the image to
+`ghcr.io/laavanjan/geo-gate`.
+
+### API
+
+`GET /openapi.json` returns an OpenAPI 3.1 description of these routes.
+
+| Route | Auth | Does |
+|---|---|---|
+| `GET /` | public | "Try it" page: paste a draft or enter a URL and see the score and fixes. `/?url=https://…` runs a check on load, so a result can be shared as a link; `/?example` runs the sample draft |
+| `POST /api/try` | public | The same check as JSON; rule checks only (never calls a model), bodies up to 200 KB |
+| `GET /report` | public | Latest HTML report |
+| `GET /report.json` | public | Same data as JSON |
+| `GET /health` | public | Liveness and version |
+| `GET /openapi.json` | public | API description |
+| `POST /check` | bearer token | `{"content": "...", "format": "markdown"}` or `{"url": "..."}`, plus `"review_claims": true` for the Claude review |
+| `POST /track` | bearer token | Starts a tracker run in the background (409 if one is running) |
+
+Every response carries an `x-request-id`; a 500 returns it in the body so the matching log
+line can be found. Bad input is a 400 with a message saying which field is wrong.
 
 ## Using it from an MCP client
 
@@ -134,7 +295,27 @@ claude mcp add geo-gate -- uv run --extra mcp geo-gate mcp
 For other clients, add a server whose command is `uv` with the arguments
 `run --extra mcp geo-gate mcp`. Then ask something like "check content/my-post.md and
 fix what fails": the assistant calls `check_file`, edits the draft, and re-checks until
-it passes. Set `GEO_GATE_DB` if your database is not at `data/geo_gate.db`.
+it passes. The tools use the project's `geo-gate.toml`. Set `GEO_GATE_DB` if your database
+is not at `data/geo_gate.db`.
+
+## Measuring the claim review
+
+The claim review is a prompt, so it is tested like one. [`evals/claims.yaml`](evals/claims.yaml)
+holds drafts with the claims a careful editor would flag, labelled by kind and risk, plus
+drafts with nothing to flag. `geo-gate eval` runs the review over them and reports:
+
+- **precision** and **recall** (did it flag the right sentences, and all of them), and F1;
+- **kind accuracy** and **risk agreement** on the claims both flagged;
+- **false positives** on the clean drafts.
+
+```powershell
+uv run geo-gate eval                  # table per case, then the totals
+uv run geo-gate eval --min-f1 0.8     # exit 1 below the bar: a regression gate
+```
+
+A predicted claim matches a label when the quotes overlap, so small differences in how
+much of the sentence the model quotes do not count against it. Add a case whenever the
+review gets something wrong in real use. The scoring itself is unit-tested offline.
 
 ## Deploying to AWS
 
@@ -175,22 +356,12 @@ Invoke-RestMethod -Method Post "$url/check" -Headers @{Authorization = "Bearer $
 Invoke-RestMethod -Method Post "$url/track" -Headers @{Authorization = "Bearer $token"}   # first run now instead of Monday
 ```
 
-| Route | Auth | Does |
-|---|---|---|
-| `GET /` | public | "Try it" page: paste a draft or enter a URL and see the score and fixes. `/?url=https://…` runs a check on load, so a result can be shared as a link |
-| `POST /api/try` | public | The same check as JSON; rule checks only (never calls a model), bodies up to 200 KB |
-| `GET /report` | public | Latest HTML report |
-| `GET /report.json` | public | Same data as JSON |
-| `GET /health` | public | Liveness |
-| `POST /check` | bearer token | `{"content": "...", "format": "markdown"}` or `{"url": "..."}`, plus `"review_claims": true` for the Claude review |
-| `POST /track` | bearer token | Starts a tracker run in the background |
-
 ### Continuous deployment
 
 Every push to `main` that passes CI is deployed by
 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), followed by a smoke test
-(`/health` answers, `POST /check` without a token gets 401). It can also be started by
-hand from the Actions tab.
+(`/health` answers, `POST /check` without a token gets 401, the page, the public check and
+the OpenAPI document respond). It can also be started by hand from the Actions tab.
 
 GitHub signs in to AWS with OIDC, so no AWS keys are stored in the repository. The roles
 come from [`infra/github-oidc.yaml`](infra/github-oidc.yaml) and are created once:
@@ -213,27 +384,37 @@ Operating it:
   imports it and moves it to `ga4/imported/`.
 - **Alerts**: pass `-AlertEmail you@example.com` to `deploy.ps1` to get an email when a run
   fails or the API errors.
+- **Metrics**: each tracker run publishes `BrandMentionRate`, `BrandCitations`,
+  `AnswersCollected`, `PromptErrors` and `RunCostUSD` to CloudWatch (namespace `geo-gate`),
+  ready for a dashboard or an alarm when visibility drops.
 
 ## Design notes
 
+- **One HTTP app, thin adapters.** Routing, auth, validation, headers and error handling
+  live in `api.App`, which only knows a `Backend` protocol (token, report, tracker trigger).
+  Lambda and the local server are a few dozen lines each, so behaviour cannot drift between
+  production and a laptop.
 - **SQLite on S3, not a database server.** One weekly writer and a few reads a day
   don't need RDS. The tracker writes back with an S3 conditional put (`If-Match` on the
-  ETag), so an overlapping run fails loudly instead of overwriting data.
-- **The API fetches URLs for callers**, so `fetch.py` refuses non-public addresses
-  (localhost, private ranges, the 169.254.169.254 metadata endpoint), re-checks each
-  redirect, and caps size and time.
+  ETag), so an overlapping run fails loudly instead of overwriting data. The schema is
+  versioned with `PRAGMA user_version` and migrates itself, one transaction per step.
+- **The API fetches URLs for callers**, so `fetch.py` is treated as an SSRF boundary: it
+  refuses non-public addresses and connects to the address it checked, which closes the
+  DNS-rebinding gap between "check" and "connect".
 - **No model API key in production.** On Claude Platform on AWS each Lambda signs its
   Claude requests with its own IAM role, scoped to one workspace. The only secret, the
   API token for the POST routes, lives in SSM Parameter Store (SecureString) and is
   compared in constant time.
 - **The model is asked for structured JSON** (`output_config.format` with a JSON schema)
   rather than parsing prose, and every claim it returns is checked against the draft
-  text, so hallucinated quotes never reach the report.
+  text, so hallucinated quotes never reach the report. An eval set keeps the prompt honest.
 - **Refusal fallbacks are on** (`fallbacks: "default"`), so a request a safety classifier
   declines is retried on a fallback model inside the same call instead of failing the run.
 - **Failures are partial, not total.** If the claim review fails, the rule checks are
   still returned with the error next to them; if one tracker question fails, the run
   stores the error and carries on.
+- **Rules are data.** The registry in `rules.py` drives settings validation, SARIF rule
+  metadata, `geo-gate rules`, and a test that fails when this README's rule table drifts.
 - **The tracker measures a proxy.** Claude with web search is a stand-in for AI search
   engines, not a copy of ChatGPT or Perplexity. Its value is the trend week over week and
   the list of questions where competitors appear and the brand does not.
@@ -247,7 +428,7 @@ Operating it:
   company described without its name is missed, and a common word used as an alias can
   match by accident.
 - **The rule checks are heuristics.** Length ranges and GEO hints are guidance; a press
-  release or a product page can reasonably break them.
+  release or a product page can reasonably break them, which is what settings are for.
 - **No model on the current demo deployment.** The public instance runs with
   `Provider=none`, so the claim review and tracker are off there until a model is
   configured.
@@ -255,19 +436,28 @@ Operating it:
 ## Project layout
 
 ```
-geo_gate/        content parser, checks, claim review, tracker, store, GA4, report, CLI, MCP, Lambda
+geo_gate/        parser, checks, rules, settings, claim review, evals, tracker, store,
+                 GA4, report, HTTP app, Lambda and local adapters, CLI, MCP, SARIF
 config/          tracker questions, brand and competitors
 content/         drafts checked by the content-gate workflow
+evals/           labelled drafts for the claim-review eval
 examples/        a failing draft and synthetic GA4 data
 infra/           CloudFormation/SAM template, build and deploy scripts
+docs/img/        screenshots
 tests/           pytest suite (no network, no API key needed)
+action.yml       the reusable GitHub Action
+Dockerfile       the container image
 ```
 
-## Tests
+## Development
 
 ```powershell
-uv run pytest -q
-uv run ruff check .
+uv venv; uv pip install -e ".[dev,mcp,aws]"
+uv run pre-commit install           # ruff, mypy and file hygiene on every commit
+uv run pytest -q --cov              # fails below 90% coverage
+uv run ruff check .; uv run ruff format --check .; uv run mypy
 ```
 
-The suite fakes the Anthropic client and S3, so it runs offline and in CI without secrets.
+The suite fakes the Anthropic client, S3 and the network, so it runs offline and in CI
+without secrets. See [CONTRIBUTING.md](CONTRIBUTING.md) for adding a rule and cutting a
+release, and [CHANGELOG.md](CHANGELOG.md) for what changed.
