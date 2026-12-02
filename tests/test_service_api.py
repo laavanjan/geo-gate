@@ -8,19 +8,26 @@ from geo_gate.fetch import FetchError, fetch
 from geo_gate.service import check_content
 
 
-@pytest.mark.parametrize("url", [
-    "http://127.0.0.1/", "http://localhost:8080/", "http://169.254.169.254/latest/meta-data",
-    "http://10.0.0.5/", "file:///etc/passwd", "ftp://example.com/",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/",
+        "http://localhost:8080/",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.5/",
+        "file:///etc/passwd",
+        "ftp://example.com/",
+    ],
+)
 def test_fetch_refuses_non_public(url):
     with pytest.raises(FetchError):
         fetch(url)
 
 
 def test_check_content_needs_one_input():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="exactly one"):
         check_content()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="exactly one"):
         check_content(content="x", url="https://example.com")
 
 
@@ -30,6 +37,7 @@ def test_llm_failure_keeps_rule_results():
 
         def json(self, *a, **k):
             from geo_gate.llm import LLMError
+
             raise LLMError("no key")
 
     result = check_content(content="# Title\n\nBody", use_llm=True, llm=Broken())
@@ -74,8 +82,12 @@ def api(monkeypatch):
 
 def event(method, path, body=None, token=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    return {"rawPath": path, "requestContext": {"http": {"method": method}},
-            "headers": headers, "body": json.dumps(body) if body is not None else None}
+    return {
+        "rawPath": path,
+        "requestContext": {"http": {"method": method}},
+        "headers": headers,
+        "body": json.dumps(body) if body is not None else None,
+    }
 
 
 def test_api_public_routes(api):
@@ -108,8 +120,9 @@ def test_public_try_needs_no_token_and_never_calls_a_model(api, monkeypatch):
         raise AssertionError("the public demo must not load a model key")
 
     monkeypatch.setattr(api, "_load_api_key", no_key)
-    resp = api.api_handler(event("POST", "/api/try",
-                                 {"content": "# Hi\n\ntext", "review_claims": True}), None)
+    resp = api.api_handler(
+        event("POST", "/api/try", {"content": "# Hi\n\ntext", "review_claims": True}), None
+    )
     assert resp["statusCode"] == 200
     body = json.loads(resp["body"])
     assert "score" in body and "claim_review" not in body
@@ -170,6 +183,7 @@ def test_api_check_bad_input(api):
     bad = event("POST", "/check", None, "secret-token")
     bad["body"] = "not json"
     assert api.api_handler(bad, None)["statusCode"] == 400
-    ssrf = api.api_handler(event("POST", "/check", {"url": "http://169.254.169.254/"},
-                                 "secret-token"), None)
+    ssrf = api.api_handler(
+        event("POST", "/check", {"url": "http://169.254.169.254/"}, "secret-token"), None
+    )
     assert ssrf["statusCode"] == 422

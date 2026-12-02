@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("mcp")
 
-from geo_gate import mcp_server  # noqa: E402
+from geo_gate import mcp_server
 
 
 def call(name, args):
@@ -15,8 +15,7 @@ def call(name, args):
 
 def test_lists_all_tools():
     names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
-    assert names == {"check_draft", "check_file", "check_url", "weekly_report",
-                     "visibility_gaps"}
+    assert names == {"check_draft", "check_file", "check_url", "weekly_report", "visibility_gaps"}
 
 
 def test_check_draft_tool():

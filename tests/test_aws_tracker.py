@@ -9,7 +9,7 @@ from io import BytesIO
 import pytest
 
 pytest.importorskip("boto3")
-from botocore.exceptions import ClientError  # noqa: E402
+from botocore.exceptions import ClientError
 
 GA4_CSV = (
     "Date,Landing page,Session source,Sessions,Engaged sessions,Key events\n"
@@ -20,7 +20,7 @@ GA4_CSV = (
 class MemoryS3:
     def __init__(self, objects: dict[str, bytes] | None = None) -> None:
         self.objects = dict(objects or {})
-        self.versions = {k: 1 for k in self.objects}
+        self.versions = dict.fromkeys(self.objects, 1)
 
     def _etag(self, key: str) -> str:
         return f'"v{self.versions[key]}"'
@@ -70,8 +70,7 @@ def test_first_run_without_a_model_imports_ga4_and_writes_reports(lam, monkeypat
     assert summary == {"run_id": None, "ga4_rows_imported": 1, "brand_rate": None}
     assert "ga4/week1.csv" not in s3.objects
     assert "ga4/imported/week1.csv" in s3.objects
-    for key in ("geo_gate.db", "reports/latest.html", "reports/latest.md",
-                "reports/latest.json"):
+    for key in ("geo_gate.db", "reports/latest.html", "reports/latest.md", "reports/latest.json"):
         assert key in s3.objects, key
     report = json.loads(s3.objects["reports/latest.json"])
     assert report["traffic"]["current"]["ai_sessions"] == 12
@@ -133,8 +132,15 @@ def test_report_page_renders_from_stored_data(lam, monkeypatch):
     lam.tracker_handler({}, None)
     s3.objects["reports/latest.html"] = b"stale page"  # the stored HTML is no longer used
 
-    resp = lam.api_handler({"rawPath": "/report", "requestContext": {"http": {"method": "GET"}},
-                            "headers": {}, "body": None}, None)
+    resp = lam.api_handler(
+        {
+            "rawPath": "/report",
+            "requestContext": {"http": {"method": "GET"}},
+            "headers": {},
+            "body": None,
+        },
+        None,
+    )
 
     assert resp["statusCode"] == 200
     assert "GEO weekly report" in resp["body"] and "stale page" not in resp["body"]

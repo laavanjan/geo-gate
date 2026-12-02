@@ -19,15 +19,18 @@ def test_repo_config_loads(root):
     assert all(p.text for p in cfg.prompts)
 
 
-@pytest.mark.parametrize("body, message", [
-    ("prompts: [a]", "needs a 'brand'"),
-    ("brand: {name: B}\nprompts: [a, ' A ']", "duplicate prompt"),
-    ("brand: {name: B}\nprompts: ['']", "empty"),
-    ("brand: {name: B}\nprompts: [a]\nsettings: {max_searches: 50}", "max_searches"),
-    ("brand: {name: B}\nprompts: [a]\nsettings: {workers: 0}", "workers"),
-    ("brand: {name: B}\ncompetitors: [{name: b}]\nprompts: [a]", "distinct names"),
-    ("brand: {aliases: [x]}\nprompts: [a]", "needs a 'name'"),
-])
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("prompts: [a]", "needs a 'brand'"),
+        ("brand: {name: B}\nprompts: [a, ' A ']", "duplicate prompt"),
+        ("brand: {name: B}\nprompts: ['']", "empty"),
+        ("brand: {name: B}\nprompts: [a]\nsettings: {max_searches: 50}", "max_searches"),
+        ("brand: {name: B}\nprompts: [a]\nsettings: {workers: 0}", "workers"),
+        ("brand: {name: B}\ncompetitors: [{name: b}]\nprompts: [a]", "distinct names"),
+        ("brand: {aliases: [x]}\nprompts: [a]", "needs a 'name'"),
+    ],
+)
 def test_config_validation(tmp_path, body, message):
     path = tmp_path / "t.yaml"
     path.write_text(body, encoding="utf-8")
@@ -67,29 +70,54 @@ class FakeLLM:
 
 def make_store(answers_by_run):
     store = Store(":memory:")
-    cfg = TrackerConfig(brand=BRAND, competitors=[DR, DB],
-                        prompts=[Prompt("q1", "agents"), Prompt("q2", "agents"),
-                                 Prompt("q3", "rag")], workers=1)
+    cfg = TrackerConfig(
+        brand=BRAND,
+        competitors=[DR, DB],
+        prompts=[Prompt("q1", "agents"), Prompt("q2", "agents"), Prompt("q3", "rag")],
+        workers=1,
+    )
     for answers in answers_by_run:
         run_tracker(cfg, store, llm=FakeLLM(answers))
     return store
 
 
 def test_run_and_report_end_to_end():
-    run1 = {"q1": SearchAnswer(text="DataRobot only", searches=1),
-            "q2": SearchAnswer(text="Databricks", searches=1),
-            "q3": LLMError("boom")}
-    run2 = {"q1": SearchAnswer(text="H2O.ai and DataRobot", cited_urls=["https://h2o.ai/a"],
-                               input_tokens=1000, output_tokens=500, searches=2),
-            "q2": SearchAnswer(text="Databricks and DataRobot", searches=1),
-            "q3": SearchAnswer(text="h2oGPTe", searches=1)}
+    run1 = {
+        "q1": SearchAnswer(text="DataRobot only", searches=1),
+        "q2": SearchAnswer(text="Databricks", searches=1),
+        "q3": LLMError("boom"),
+    }
+    run2 = {
+        "q1": SearchAnswer(
+            text="H2O.ai and DataRobot",
+            cited_urls=["https://h2o.ai/a"],
+            input_tokens=1000,
+            output_tokens=500,
+            searches=2,
+        ),
+        "q2": SearchAnswer(text="Databricks and DataRobot", searches=1),
+        "q3": SearchAnswer(text="h2oGPTe", searches=1),
+    }
     store = make_store([run1, run2])
-    store.upsert_ga4([
-        {"date": "2026-11-20", "page_path": "/blog/a", "source": "chatgpt.com", "sessions": 30,
-         "engaged_sessions": 20, "key_events": 2},
-        {"date": "2026-11-21", "page_path": "/blog/a", "source": "google", "sessions": 70},
-        {"date": "2026-11-12", "page_path": "/blog/a", "source": "perplexity.ai", "sessions": 10},
-    ])
+    store.upsert_ga4(
+        [
+            {
+                "date": "2026-11-20",
+                "page_path": "/blog/a",
+                "source": "chatgpt.com",
+                "sessions": 30,
+                "engaged_sessions": 20,
+                "key_events": 2,
+            },
+            {"date": "2026-11-21", "page_path": "/blog/a", "source": "google", "sessions": 70},
+            {
+                "date": "2026-11-12",
+                "page_path": "/blog/a",
+                "source": "perplexity.ai",
+                "sessions": 10,
+            },
+        ]
+    )
     data = build_report(store, today=date(2026, 11, 28))
     v = data["visibility"]
     assert v["brand"] == "H2O.ai"
@@ -98,8 +126,10 @@ def test_run_and_report_end_to_end():
     assert v["brand_change"] is None  # brand absent from run 1
     dr = next(s for s in v["share"] if s["entity"] == "DataRobot")
     assert dr["change"] == round(66.7 - 50.0, 1)
-    assert v["gaps"] == [{"prompt": "q2", "competitors": "Databricks, DataRobot"}] or \
-        v["gaps"][0]["prompt"] == "q2"
+    assert (
+        v["gaps"] == [{"prompt": "q2", "competitors": "Databricks, DataRobot"}]
+        or v["gaps"][0]["prompt"] == "q2"
+    )
     assert v["cost_usd"] > 0
     t = data["traffic"]
     assert t["current"]["ai_sessions"] == 30 and t["current"]["sessions"] == 100
@@ -144,14 +174,20 @@ def test_ga4_csv_export(tmp_path):
     csv_text = (
         "# ----------------------------------------\n# Explorations\n#\n"
         "Date,Landing page,Session source,Sessions,Engaged sessions,Key events\n"
-        "20261120,/blog/a,chatgpt.com,\"1,200\",800,5\n"
+        '20261120,/blog/a,chatgpt.com,"1,200",800,5\n'
         "20261120,/blog/b,google,10,5,0\n\nTotals,,,,\n"
     )
     path = tmp_path / "ga4.csv"
     path.write_text(csv_text, encoding="utf-8")
     rows = list(ga4.read_csv(path))
-    assert rows[0] == {"date": "2026-11-20", "page_path": "/blog/a", "source": "chatgpt.com",
-                       "sessions": 1200, "engaged_sessions": 800, "key_events": 5}
+    assert rows[0] == {
+        "date": "2026-11-20",
+        "page_path": "/blog/a",
+        "source": "chatgpt.com",
+        "sessions": 1200,
+        "engaged_sessions": 800,
+        "key_events": 5,
+    }
     assert len(rows) == 2
     assert ga4.is_ai_source("chatgpt.com / referral") and not ga4.is_ai_source("google")
 
@@ -159,9 +195,5 @@ def test_ga4_csv_export(tmp_path):
 def test_ga4_csv_missing_columns(tmp_path):
     path = tmp_path / "bad.csv"
     path.write_text("Foo,Bar\n1,2\n", encoding="utf-8")
-    try:
+    with pytest.raises(ValueError, match="no column for 'date'"):
         list(ga4.read_csv(path))
-    except ValueError as exc:
-        assert "date" in str(exc)
-    else:
-        raise AssertionError("expected ValueError")
