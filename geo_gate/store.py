@@ -1,19 +1,24 @@
 """SQLite storage for tracker runs, GA4 traffic and content-check history.
 
 SQLite keeps the project free to run: locally it is a file, and on AWS the
-Lambda copies the file from S3, updates it and writes it back (see aws/).
+Lambda copies the file from S3, updates it and writes it back (see aws_lambda.py).
+
+The schema is versioned with ``PRAGMA user_version``. Opening a database applies any
+migrations it has not seen yet, each in its own transaction, so an old file from S3
+upgrades itself on the next run and a failed migration leaves it untouched.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-SCHEMA = """
+SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS runs (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at    TEXT NOT NULL,
@@ -71,6 +76,28 @@ CREATE INDEX IF NOT EXISTS idx_mentions_run ON mentions(run_id, entity);
 CREATE INDEX IF NOT EXISTS idx_citations_run ON citations(run_id, domain);
 """
 
+# Each entry moves the schema up one version. Never edit one that has shipped: add one.
+MIGRATIONS: tuple[str, ...] = (
+    # v1: the original tables. IF NOT EXISTS, so files made before versioning upgrade.
+    SCHEMA_V1,
+    # v2: record what was checked, and index the per-run answer lookups the report makes.
+    """
+    ALTER TABLE content_checks ADD COLUMN source TEXT;
+    CREATE INDEX IF NOT EXISTS idx_answers_run ON answers(run_id, error);
+    """,
+)
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class SchemaError(RuntimeError):
+    """The database was written by a newer geo-gate."""
+
+
+def _rowid(cursor: sqlite3.Cursor) -> int:
+    if cursor.lastrowid is None:  # pragma: no cover - only after a non-INSERT
+        raise RuntimeError("INSERT did not return a row id.")
+    return cursor.lastrowid
+
 
 def now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
@@ -84,13 +111,37 @@ class Store:
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
-        self.conn.executescript(SCHEMA)
+        try:
+            self.migrate()
+        except Exception:
+            self.conn.close()
+            raise
+
+    @property
+    def version(self) -> int:
+        return int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+
+    def migrate(self) -> None:
+        current = self.version
+        if current > SCHEMA_VERSION:
+            raise SchemaError(
+                f"{self.path} uses schema v{current}, newer than this geo-gate "
+                f"(v{SCHEMA_VERSION}); upgrade geo-gate."
+            )
+        for version in range(current + 1, SCHEMA_VERSION + 1):
+            script = MIGRATIONS[version - 1]
+            try:
+                self.conn.executescript(f"BEGIN;{script};PRAGMA user_version = {version};COMMIT;")
+            except sqlite3.Error:
+                if self.conn.in_transaction:
+                    self.conn.rollback()
+                raise
 
     def close(self) -> None:
         self.conn.close()
 
     @contextmanager
-    def tx(self):
+    def tx(self) -> Iterator[sqlite3.Connection]:
         try:
             yield self.conn
             self.conn.commit()
@@ -98,24 +149,27 @@ class Store:
             self.conn.rollback()
             raise
 
-    def query(self, sql: str, params: Iterable = ()) -> list[dict]:
+    def query(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
         return [dict(r) for r in self.conn.execute(sql, tuple(params))]
 
     # ----------------------------------------------------------------- tracker runs
 
     def start_run(self, model: str, brand: str = "") -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO runs (started_at, model, brand) VALUES (?, ?, ?)",
-                            (now(), model, brand))
-            return int(cur.lastrowid)
+            cur = c.execute(
+                "INSERT INTO runs (started_at, model, brand) VALUES (?, ?, ?)",
+                (now(), model, brand),
+            )
+            return _rowid(cur)
 
     def finish_run(self, run_id: int, **totals: int) -> None:
         allowed = {"prompts", "errors", "input_tokens", "output_tokens", "searches"}
         cols = {k: v for k, v in totals.items() if k in allowed}
         sets = ", ".join(f"{k} = ?" for k in cols)
         with self.tx() as c:
+            # Column names come from the allow-list above; values are bound parameters.
             c.execute(
-                f"UPDATE runs SET finished_at = ?{', ' + sets if sets else ''} WHERE id = ?",
+                f"UPDATE runs SET finished_at = ?{', ' + sets if sets else ''} WHERE id = ?",  # noqa: S608
                 (now(), *cols.values(), run_id),
             )
 
@@ -134,12 +188,21 @@ class Store:
                 "INSERT INTO answers (run_id, prompt, topic, answer, error) VALUES (?,?,?,?,?)",
                 (run_id, prompt, topic, answer, error),
             )
-            answer_id = int(cur.lastrowid)
+            answer_id = _rowid(cur)
             c.executemany(
                 "INSERT INTO mentions (answer_id, run_id, entity, is_brand, position, cited) "
                 "VALUES (?,?,?,?,?,?)",
-                [(answer_id, run_id, m["entity"], int(m["is_brand"]), m["position"],
-                  int(m["cited"])) for m in mentions],
+                [
+                    (
+                        answer_id,
+                        run_id,
+                        m["entity"],
+                        int(m["is_brand"]),
+                        m["position"],
+                        int(m["cited"]),
+                    )
+                    for m in mentions
+                ],
             )
             c.executemany(
                 "INSERT INTO citations (answer_id, run_id, url, domain) VALUES (?,?,?,?)",
@@ -156,8 +219,14 @@ class Store:
 
     def upsert_ga4(self, rows: Iterable[dict]) -> int:
         data = [
-            (r["date"], r["page_path"], r["source"], int(r.get("sessions", 0)),
-             int(r.get("engaged_sessions", 0)), int(r.get("key_events", 0)))
+            (
+                r["date"],
+                r["page_path"],
+                r["source"],
+                int(r.get("sessions", 0)),
+                int(r.get("engaged_sessions", 0)),
+                int(r.get("key_events", 0)),
+            )
             for r in rows
         ]
         with self.tx() as c:
@@ -173,12 +242,19 @@ class Store:
 
     # ----------------------------------------------------------------- content checks
 
-    def log_check(self, report: dict) -> None:
+    def log_check(self, report: dict[str, Any], source: str | None = None) -> None:
         with self.tx() as c:
             c.execute(
-                "INSERT INTO content_checks (checked_at, title, score, passed, errors, warnings, "
-                "findings) VALUES (?,?,?,?,?,?,?)",
-                (now(), report.get("title"), report.get("score"), int(report.get("passed", 0)),
-                 report.get("errors"), report.get("warnings"),
-                 json.dumps(report.get("findings", []))),
+                "INSERT INTO content_checks (checked_at, source, title, score, passed, errors, "
+                "warnings, findings) VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    now(),
+                    source or report.get("source"),
+                    report.get("title"),
+                    report.get("score"),
+                    int(report.get("passed", 0)),
+                    report.get("errors"),
+                    report.get("warnings"),
+                    json.dumps(report.get("findings", [])),
+                ),
             )
