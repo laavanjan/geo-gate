@@ -1,7 +1,7 @@
 """MCP server so Claude Code, Claude Desktop or any MCP client can use geo-gate as tools.
 
-Run with ``geo-gate mcp`` (stdio). The repo's ``.mcp.json`` registers it for
-Claude Code automatically.
+Run with ``geo-gate mcp`` (stdio). Checks use the project's settings file
+(``geo-gate.toml`` or ``[tool.geo-gate]``), found from ``GEO_GATE_ROOT`` upwards.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from . import config
 from .service import check_content
 
 DB = os.environ.get("GEO_GATE_DB", "data/geo_gate.db")
@@ -33,7 +34,9 @@ def check_draft(content: str, format: str = "markdown", review_claims: bool = Fa
     review_claims=True also asks Claude to flag unsupported statistics, comparisons
     and superlatives (needs ANTHROPIC_API_KEY; costs a few cents).
     """
-    return check_content(content=content, fmt=format, use_llm=review_claims)
+    return check_content(
+        content=content, fmt=format, use_llm=review_claims, settings=config.load(start=ROOT)
+    )
 
 
 @server.tool()
@@ -43,14 +46,18 @@ def check_file(path: str, review_claims: bool = False) -> dict:
     if not target.is_relative_to(ROOT):
         raise ValueError("Only files inside the project folder can be checked.")
     fmt = "html" if target.suffix.lower() in (".html", ".htm") else "markdown"
-    return check_content(content=target.read_text(encoding="utf-8"), fmt=fmt,
-                         use_llm=review_claims)
+    return check_content(
+        content=target.read_text(encoding="utf-8"),
+        fmt=fmt,
+        use_llm=review_claims,
+        settings=config.load(start=target.parent),
+    )
 
 
 @server.tool()
 def check_url(url: str, review_claims: bool = False) -> dict:
     """Check a live public web page."""
-    return check_content(url=url, use_llm=review_claims)
+    return check_content(url=url, use_llm=review_claims, settings=config.load(start=ROOT))
 
 
 @server.tool()
@@ -79,7 +86,8 @@ def visibility_gaps(limit: int = 10) -> list[dict]:
         visibility = build_report(store)["visibility"]
     finally:
         store.close()
-    return (visibility or {}).get("gaps", [])[:limit]
+    gaps: list[dict] = (visibility or {}).get("gaps", [])
+    return gaps[:limit]
 
 
 def main() -> None:
