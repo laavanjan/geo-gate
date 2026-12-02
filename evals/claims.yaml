@@ -1,0 +1,132 @@
+# Labelled drafts for `geo-gate eval`: what a careful editor would flag in each one.
+#
+# The company and competitors are fictional. Labels are one editor's judgement, using
+# the risk levels from the reviewer's instructions (geo_gate/claims.py):
+#   high   = could be false, misleading or a legal problem as written
+#   medium = needs a source or a qualifier
+#   low    = fine, but could be stronger
+# A predicted claim matches a label when the quotes overlap (see geo_gate/evaluation.py),
+# so a label only needs the distinctive part of the sentence.
+#
+# Add a case whenever the reviewer gets something wrong in real use.
+
+cases:
+  - id: unsourced-statistics
+    draft: |
+      # Faster model deployment with Northwind
+
+      Teams that move to Northwind cut model deployment time by 73% on average.
+      Most of that saving comes from automated testing, which catches 9 out of 10
+      regressions before they reach production. Setting up a pipeline takes an
+      afternoon, and the same pipeline then runs every model the team ships.
+    expected:
+      - quote: cut model deployment time by 73% on average
+        kind: statistic
+        risk: medium
+      - quote: catches 9 out of 10 regressions before they reach production
+        kind: statistic
+        risk: medium
+
+  - id: superlatives
+    draft: |
+      # Introducing Northwind Inference
+
+      Northwind Inference is the first and only platform to run large language
+      models on a single commodity GPU. It is the fastest inference engine on the
+      market, and it is available today for every Northwind customer at no extra cost.
+    expected:
+      - quote: the first and only platform to run large language models on a single commodity GPU
+        kind: superlative
+        risk: high
+      - quote: the fastest inference engine on the market
+        kind: superlative
+        risk: high
+
+  - id: competitor-comparison
+    draft: |
+      # Why teams switch from Acme Cloud
+
+      Unlike Acme Cloud, which sends your prompts to third-party model providers,
+      Northwind keeps every request inside your own network. Northwind also answers
+      twice as fast as Acme Cloud on the same hardware. Migration guides for Acme
+      Cloud users are linked at the end of this post.
+    expected:
+      - quote: Unlike Acme Cloud, which sends your prompts to third-party model providers
+        kind: comparison
+        risk: high
+      - quote: twice as fast as Acme Cloud on the same hardware
+        kind: comparison
+        risk: high
+
+  - id: security-and-compliance
+    draft: |
+      # Security at Northwind
+
+      Northwind is HIPAA certified, so hospitals can use it with patient records from
+      day one. The platform is fully GDPR compliant out of the box, and our SOC 2
+      Type II report is available to customers under NDA. Data is encrypted at rest
+      with AES-256 and in transit with TLS 1.3.
+    expected:
+      - quote: Northwind is HIPAA certified
+        kind: security_compliance
+        risk: high
+      - quote: fully GDPR compliant out of the box
+        kind: security_compliance
+        risk: high
+      - quote: our SOC 2 Type II report is available to customers under NDA
+        kind: security_compliance
+        risk: low
+
+  - id: customer-results
+    draft: |
+      # Customer results
+
+      A top-five US bank saved $12 million in its first year on Northwind. Across all
+      of our customers, the average return on investment is 10x within six months.
+      Read how the bank's data science team rebuilt its fraud models in the full
+      case study.
+    expected:
+      - quote: A top-five US bank saved $12 million in its first year on Northwind
+        kind: customer_result
+        risk: medium
+      - quote: the average return on investment is 10x within six months
+        kind: customer_result
+        risk: high
+
+  - id: capability-overstatement
+    draft: |
+      # Grounded answers with Northwind Retrieval
+
+      Northwind Retrieval eliminates hallucinations entirely by grounding every answer
+      in your documents. It connects to every data source your team already uses, and
+      setup needs no engineering work at all.
+    expected:
+      - quote: eliminates hallucinations entirely
+        kind: capability
+        risk: high
+      - quote: connects to every data source your team already uses
+        kind: capability
+        risk: medium
+      - quote: setup needs no engineering work at all
+        kind: capability
+        risk: medium
+
+  - id: clean-how-to
+    draft: |
+      # How to schedule a weekly model retraining job
+
+      Open the Pipelines page and choose New schedule. Pick the pipeline that trains
+      your model, set the day and time, and choose which dataset version to use. The
+      scheduler runs the job in your workspace and emails the owners when it finishes.
+      To pause a schedule, open it and switch it off; it keeps its history.
+    expected: []
+
+  - id: clean-event-invitation
+    draft: |
+      # Join our hands-on workshop in Toronto
+
+      We are hosting a free, hands-on workshop on building retrieval pipelines at our
+      Toronto office on March 3. Bring a laptop; we will provide sample data and lunch.
+      Seats are limited to 40 people, so please register by February 24. The session
+      is led by two engineers from our platform team.
+    expected: []
