@@ -1,13 +1,13 @@
 [project]
-name = "geo-gate"
+name = "content-loop"
 dynamic = ["version"]
-description = "Pre-publish content checks and AI-search visibility tracking for B2B marketing teams."
+description = "Content Refresh & Decay Agent plus Automated Internal Linking Agent, run as a closed loop."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Laavanjan Luckkumikanthan" }]
-keywords = ["seo", "geo", "generative-engine-optimization", "content-linting", "llm", "mcp"]
+keywords = ["seo", "content-decay", "internal-linking", "search-console", "embeddings", "llm"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -28,11 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = ["mcp>=2.3,<3"]
-ga4 = ["google-analytics-data>=0.18"]
-aws = ["anthropic[aws]>=2.14,<3", "boto3>=1.34"]
 dev = [
-    "hypothesis>=6.100",
     "mypy>=1.13",
     "pre-commit>=4",
     "pytest>=8",
@@ -41,27 +37,21 @@ dev = [
     "types-PyYAML",
 ]
 
-[project.urls]
-Homepage = "https://github.com/laavanjan/geo-gate"
-Repository = "https://github.com/laavanjan/geo-gate"
-Issues = "https://github.com/laavanjan/geo-gate/issues"
-Changelog = "https://github.com/laavanjan/geo-gate/blob/main/CHANGELOG.md"
-
 [project.scripts]
-geo-gate = "geo_gate.cli:main"
+content-loop = "content_loop.cli:main"
 
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.dynamic]
-version = { attr = "geo_gate.__version__" }
+version = { attr = "content_loop.__version__" }
 
 [tool.setuptools.packages.find]
-include = ["geo_gate*"]
+include = ["content_loop*"]
 
 [tool.setuptools.package-data]
-geo_gate = ["py.typed"]
+content_loop = ["py.typed"]
 
 # --------------------------------------------------------------------------- tests
 
@@ -69,10 +59,10 @@ geo_gate = ["py.typed"]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config"]
 xfail_strict = true
-filterwarnings = ["error::DeprecationWarning:geo_gate.*"]
+filterwarnings = ["error::DeprecationWarning:content_loop.*"]
 
 [tool.coverage.run]
-source = ["geo_gate"]
+source = ["content_loop"]
 branch = true
 
 [tool.coverage.report]
@@ -106,14 +96,13 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106", "S107", "S108", "S310"]
-"geo_gate/cli.py" = ["T20"]  # a CLI prints
-"scripts/**" = ["T20"]
-"infra/**" = ["T20"]
+"tests/**" = ["E501", "S101", "S105", "S106", "S107", "S108", "S310"]
+"content_loop/cli.py" = ["T20", "S603"]
+"content_loop/draft.py" = ["E501"]  # the LLM prompt template
 
 [tool.mypy]
 python_version = "3.11"
-files = ["geo_gate"]
+files = ["content_loop"]
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
@@ -125,5 +114,5 @@ disallow_incomplete_defs = true
 disallow_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*", "google.analytics.*", "mcp.*"]
+module = ["anthropic.*"]
 ignore_missing_imports = true
