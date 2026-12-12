@@ -23,5 +23,5 @@ htmlcov/
 # Hypothesis example database
 .hypothesis/
 
-# SARIF written by geo-gate check --format sarif
-*.sarif
+# content-loop state and review output
+.content-loop/
