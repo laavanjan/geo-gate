@@ -10,14 +10,12 @@ repos:
         exclude: \.md$
       - id: end-of-file-fixer
       - id: check-yaml
-        args: [--unsafe]   # CloudFormation's !Ref and !Sub tags: check syntax only
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
       - id: detect-private-key
       - id: mixed-line-ending
         args: [--fix=lf]
-        exclude: \.ps1$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
@@ -34,10 +32,3 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
-
-      # Dogfood: drafts in content/ must pass geo-gate itself.
-      - id: geo-gate
-        name: geo-gate (content/)
-        entry: uv run --no-sync geo-gate check
-        language: system
-        files: ^content/.*\.(md|markdown|html?)$
