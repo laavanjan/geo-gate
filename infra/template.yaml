@@ -1,0 +1,132 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  content-loop: weekly content decay check. One Lambda on a schedule, one S3 bucket for the
+  Markdown content, the vector store and the review patches, and one error alarm.
+
+Parameters:
+  ProjectTag:
+    Type: String
+    Default: content-loop
+  Schedule:
+    Type: String
+    Default: cron(0 6 ? * MON *)
+    Description: When to run (UTC). Default is Mondays at 06:00.
+  Site:
+    Type: String
+    Default: ""
+    Description: Search Console property, e.g. sc-domain:example.com. Empty means index only.
+  BaseUrl:
+    Type: String
+    Default: ""
+  Embedder:
+    Type: String
+    Default: openai
+    AllowedValues: [openai, hashing]
+  AlertEmail:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Tags:
+      Project: !Ref ProjectTag
+
+Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - { Key: Project, Value: !Ref ProjectTag }
+
+  LoopFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: content_loop.aws_lambda.handler
+      Runtime: python3.12
+      Architectures: [x86_64]
+      CodeUri: ../build/lambda
+      MemorySize: 1024
+      Timeout: 900
+      LoggingConfig:
+        LogGroup: !Ref LoopLogs
+      Environment:
+        Variables:
+          BUCKET: !Ref DataBucket
+          SITE: !Ref Site
+          BASE_URL: !Ref BaseUrl
+          EMBEDDER: !Ref Embedder
+          SECRET_PREFIX: /content-loop
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref DataBucket }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParametersByPath
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/content-loop
+            - Effect: Allow
+              Action: ssm:GetParameters
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/content-loop/*
+      Events:
+        Weekly:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref Schedule
+
+  LoopLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+      Tags:
+        - { Key: Project, Value: !Ref ProjectTag }
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Tags:
+        - { Key: Project, Value: !Ref ProjectTag }
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  ErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The weekly content-loop run failed.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref LoopFunction }
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags:
+        - { Key: Project, Value: !Ref ProjectTag }
+
+Outputs:
+  BucketName:
+    Value: !Ref DataBucket
+  FunctionName:
+    Value: !Ref LoopFunction
