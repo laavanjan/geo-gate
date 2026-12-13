@@ -37,6 +37,27 @@ def rolling_windows(
     return cur, prev
 
 
+def refresh_access_token(
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+    transport: JsonTransport = urllib_transport,
+) -> str:
+    """Exchange an OAuth refresh token for a short-lived access token (for scheduled runs)."""
+    data: Any = transport(
+        "POST",
+        "https://oauth2.googleapis.com/token",
+        {},
+        {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        },
+    )
+    return str(data["access_token"])
+
+
 class SearchConsole:
     """Minimal ``searchanalytics.query`` client; token defaults to ``GSC_ACCESS_TOKEN``."""
 
@@ -46,8 +67,17 @@ class SearchConsole:
 
     def query(self, site: str, window: Window, row_limit: int = 25000) -> Rows:
         token = self._token or os.environ.get("GSC_ACCESS_TOKEN")
+        if not token and (refresh := os.environ.get("GSC_REFRESH_TOKEN")):
+            token = refresh_access_token(
+                os.environ["GSC_CLIENT_ID"],
+                os.environ["GSC_CLIENT_SECRET"],
+                refresh,
+                self._transport,
+            )
         if not token:
-            raise RuntimeError("set GSC_ACCESS_TOKEN (an OAuth token with the webmasters scope)")
+            raise RuntimeError(
+                "set GSC_ACCESS_TOKEN, or GSC_CLIENT_ID, GSC_CLIENT_SECRET and GSC_REFRESH_TOKEN"
+            )
         url = GSC_ENDPOINT.format(site=urllib.parse.quote(site, safe=""))
         rows: Rows = defaultdict(dict)
         start_row = 0
