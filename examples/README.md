@@ -1,3 +1,6 @@
+The four example posts in `examples/content/` are listed on `examples/blog.html`. The chunking post
+contains a dated statistic, so the refresh agent flags it.
+
 Try it offline with the hashing embedder (no API keys):
 
 ```powershell
