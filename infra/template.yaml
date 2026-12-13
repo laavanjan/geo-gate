@@ -86,6 +86,37 @@ Resources:
           Properties:
             Schedule: !Ref Schedule
 
+  DashboardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: content_loop.dashboard.handler
+      Runtime: python3.12
+      Architectures: [x86_64]
+      CodeUri: ../build/lambda
+      MemorySize: 256
+      Timeout: 15
+      LoggingConfig:
+        LogGroup: !Ref DashboardLogs
+      Environment:
+        Variables:
+          BUCKET: !Ref DataBucket
+          TOKEN_PARAM: /content-loop/dashboard-token
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref DataBucket }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/content-loop/dashboard-token
+      FunctionUrlConfig:
+        AuthType: NONE  # the function checks its own token; see content_loop/dashboard.py
+
+  DashboardLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+      Tags:
+        - { Key: Project, Value: !Ref ProjectTag }
+
   LoopLogs:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -130,3 +161,5 @@ Outputs:
     Value: !Ref DataBucket
   FunctionName:
     Value: !Ref LoopFunction
+  DashboardUrl:
+    Value: !GetAtt DashboardFunctionUrl.FunctionUrl

@@ -100,6 +100,7 @@ ignore = [
 "content_loop/cli.py" = ["T20", "S603"]
 "infra/**" = ["T20"]
 "content_loop/draft.py" = ["E501"]  # the LLM prompt template
+"content_loop/dashboard.py" = ["E501"]  # inline HTML and CSS
 
 [tool.mypy]
 python_version = "3.11"
