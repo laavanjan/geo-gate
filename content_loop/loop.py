@@ -106,9 +106,15 @@ class ContentLoop:
     merge_threshold: float = MERGE_SIMILARITY
     competitors_per_query: int = 5
     today: dt.date | None = None
+    last_changed: list[str] = field(default_factory=list)
 
     def index(self) -> int:
         docs = docs_from_markdown_dir(self.content_dir, self.base_url)
+        self.last_changed = [
+            d.url
+            for d in docs
+            if (old := self.store.get(d.url)) is None or old.content_hash != d.content_hash
+        ]
         return index_docs(docs, self.store, self.embedder)
 
     # ------------------------------------------------------------------ refresh agent
