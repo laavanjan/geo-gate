@@ -77,3 +77,55 @@ def test_load_secrets_maps_names(monkeypatch):
 
     assert os.environ["SERPER_API_KEY"] == "k" and "OTHER" not in os.environ
     monkeypatch.delenv("SERPER_API_KEY")
+
+
+def test_s3_bucket_wrapper(tmp_path):
+    calls = []
+
+    class Pager:
+        def paginate(self, **kw):
+            return [{"Contents": [{"Key": "content/a.md"}]}, {}]
+
+    class S3:
+        def get_paginator(self, name):
+            return Pager()
+
+        def download_file(self, bucket, key, dest):
+            calls.append(("down", bucket, key))
+
+        def upload_file(self, src, bucket, key):
+            calls.append(("up", bucket, key))
+
+    b = aws_lambda.S3Bucket("bkt", S3())
+    assert b.list_keys("content/") == ["content/a.md"] and b.exists("content/")
+    b.download("content/a.md", tmp_path / "x" / "a.md")
+    b.upload("k", tmp_path / "a")
+    assert calls == [("down", "bkt", "content/a.md"), ("up", "bkt", "k")]
+
+
+def test_refresh_token_flow(monkeypatch):
+    from content_loop.gsc import SearchConsole, refresh_access_token
+
+    monkeypatch.delenv("GSC_ACCESS_TOKEN", raising=False)
+    monkeypatch.setenv("GSC_CLIENT_ID", "id")
+    monkeypatch.setenv("GSC_CLIENT_SECRET", "sec")
+    monkeypatch.setenv("GSC_REFRESH_TOKEN", "ref")
+    seen = []
+
+    def transport(method, url, headers, body):
+        seen.append(url)
+        if "oauth2" in url:
+            assert body["grant_type"] == "refresh_token"
+            return {"access_token": "fresh"}
+        assert headers["authorization"] == "Bearer fresh"
+        return {"rows": []}
+
+    SearchConsole(transport=transport).query("sc-domain:x.com", rolling_windows_for_test())
+    assert len(seen) == 2
+    assert refresh_access_token("a", "b", "c", lambda *a: {"access_token": "z"}) == "z"
+
+
+def rolling_windows_for_test():
+    from content_loop.gsc import rolling_windows
+
+    return rolling_windows(7)[0]
